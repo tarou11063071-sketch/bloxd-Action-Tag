@@ -43,10 +43,11 @@ function lobby(n, o = {}) {
   s.secs(2)
   return { s, ids }
 }
+// 座標を直接指定する検証はネオンタワーで行う (o.stage で変えられる)
 function match(n, mode, o) {
   const { s, ids } = lobby(n, o)
   if (o && o.kit) for (const id of ids) s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${o.kit}"`)
-  s.say(ids[0], "!start " + mode)
+  s.say(ids[0], "!start " + mode + " " + ((o && o.stage) || "tower"))
   s.until(() => s.eval("M && M.phase") === "play", 10, "開始")
   s.step(2)
   return { s, ids }
@@ -105,28 +106,25 @@ test("建築: 読み込めないチャンクは飛ばして報告", () => {
   clean(s)
 })
 
-test("マップ: 密閉・スポーン・徒歩で全部の高さに登れる", () => {
-  const s = new Sim(world())
-  const solid = (x, y, z) => s.isSolid(x, y, z)
-  // 密閉: 内側の空気を広げても、壁の外に出ない
-  for (const [start, lo, hi] of [[[20, 135, 2], [-1, 119, -1], [40, 142, 40]], [[51, 132, 26], [41, 129, 10], [60, 136, 29]]]) {
-    const seen = new Set(), q = [start]
-    while (q.length) {
-      const [x, y, z] = q.pop()
-      const k = x + "," + y + "," + z
-      if (seen.has(k) || solid(x, y, z)) continue
-      seen.add(k)
-      assert.ok(x > lo[0] && x < hi[0] && y > lo[1] && y < hi[1] && z > lo[2] && z < hi[2], "外に出られる " + k)
-      for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) q.push([x + d[0], y + d[1], z + d[2]])
-    }
-    assert.ok(seen.size > 1000)
+// 内側の空気を広げても、箱の外に出ないこと
+function sealed(s, start, lo, hi) {
+  const seen = new Set(), q = [start.map(Math.floor)]
+  while (q.length) {
+    const [x, y, z] = q.pop()
+    const k = x + "," + y + "," + z
+    if (seen.has(k) || s.isSolid(x, y, z)) continue
+    seen.add(k)
+    assert.ok(x > lo[0] && x < hi[0] && y > lo[1] && y < hi[1] && z > lo[2] && z < hi[2], "外に出られる " + k)
+    for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) q.push([x + d[0], y + d[1], z + d[2]])
   }
-  // スポーン地点: 埋まらず、床がある
-  const spots = s.eval("SPAWNS.concat(TOWER_SPAWNS).map((p) => ap(...p)).concat([lp(...LOBBY_SPAWN), lp(...NPC_POS)])")
-  for (const p of spots) { assert.ok(s.free(p), "埋まる " + p); assert.ok(solid(p[0], p[1] - 1, p[2]), "床が無い " + p) }
-  // 徒歩 + ジャンプ (高さ 1、距離 3 まで) で行ける場所
+  assert.ok(seen.size > 1000)
+}
+// 徒歩 + ジャンプ (高さ 1、距離 3 まで) で行ける場所
+function walk(s, from) {
+  const solid = (x, y, z) => s.isSolid(x, y, z)
   const stand = (x, y, z) => solid(x, y - 1, z) && !solid(x, y, z) && !solid(x, y + 1, z)
-  const seen = new Set(["20,120,3"]), q = [[20, 120, 3]]
+  const start = from.map(Math.floor)
+  const seen = new Set([start.join(",")]), q = [start]
   while (q.length) {
     const [x, y, z] = q.pop()
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
@@ -143,11 +141,66 @@ test("マップ: 密閉・スポーン・徒歩で全部の高さに登れる", 
       }
     }
   }
-  const reach = { "タワー1階": [16, 125, 16], "タワー2階": [22, 130, 19], "タワー3階": [20, 135, 20], "北バルコニー": [20, 126, 1], "南バルコニー": [20, 126, 38], "西バルコニー": [1, 131, 20], "東バルコニー": [38, 131, 20], "柱1": [9, 138, 9], "柱2": [30, 138, 9], "柱3": [9, 138, 30], "柱4": [30, 138, 30], "角": [2, 126, 2], "2枚壁の上": [17, 128, 7] }
-  const miss = Object.keys(reach).filter((k) => !seen.has(reach[k].join(",")))
-  console.log("    徒歩で行けない場所:", miss.join(", ") || "なし")
-  assert.ok(miss.every((k) => k === "2枚壁の上"), miss.join())
-  for (const p of spots.slice(0, 20)) assert.ok(seen.has(p.map(Math.floor).join(",")), "孤立 " + p)
+  return seen
+}
+// ステージ内の座標で、徒歩で行けるはずの場所
+const REACH = {
+  tower: { "1階": [16, 5, 16], "2階": [22, 10, 19], "3階": [20, 15, 20], "北バルコニー": [20, 6, 1], "南バルコニー": [20, 6, 38], "西バルコニー": [1, 11, 20], "東バルコニー": [38, 11, 20], "柱1": [9, 18, 9], "柱2": [30, 18, 9], "柱3": [9, 18, 30], "柱4": [30, 18, 30], "角": [2, 6, 2] },
+  box: { "中央の台": [9, 5, 12], "北の通路": [4, 9, 1], "南の通路": [19, 9, 22], "西の足場": [1, 7, 11], "東の足場": [22, 7, 12], "展望台": [11, 10, 11] },
+  shaft: { "輪6": [12, 7, 9], "輪11": [9, 12, 6], "輪16": [12, 17, 9], "頂上": [8, 23, 8], "角3": [1, 4, 1], "角8": [18, 9, 1], "角13": [18, 14, 18], "角18": [1, 19, 18] },
+}
+
+test("マップ: 3ステージの密閉・スポーン・徒歩で全部の高さに登れる", () => {
+  const s = new Sim(world())
+  for (const key of s.eval("STAGE_KEYS")) {
+    s.eval(`stage = STAGES.${key}`)
+    const g = s.eval("stage")
+    const o = [...s.eval("ap(0, 0, 0)")]
+    const box = [o.map((v) => v - 1), [o[0] + g.size, o[1] + g.height, o[2] + g.size]]
+    const spots = [...g.spawns, ...g.lead].map((p) => p.map((v, i) => v + o[i]))
+    sealed(s, spots[0], ...box)
+    for (const p of spots) {
+      assert.ok(s.free(p), key + " 埋まる " + p.map((v, i) => v - o[i]))
+      assert.ok(s.isSolid(p[0], p[1] - 1, p[2]), key + " 床が無い " + p.map((v, i) => v - o[i]))
+    }
+    assert.ok(s.free(g.watch.map((v, i) => v + o[i])), key + " 観戦位置")
+    // どのスポーンからでも、全部の場所へ行ける
+    for (const from of [spots[0], spots[9]]) {
+      const seen = walk(s, from)
+      const miss = Object.keys(REACH[key]).filter((k) => !seen.has(REACH[key][k].map((v, i) => v + o[i]).join(",")))
+      assert.deepStrictEqual(miss, [], key + " で行けない場所")
+      for (const p of spots) assert.ok(seen.has(p.map(Math.floor).join(",")), key + " 孤立 " + p.map((v, i) => v - o[i]))
+    }
+  }
+})
+
+test("マップ: 建物どうしが重ならない", () => {
+  const s = new Sim(world())
+  const r = JSON.parse(s.eval("JSON.stringify(STAGE_KEYS.map((k) => [at(STAGES[k].at, -1, -1, -1), STAGES[k].size + 1, STAGES[k].height + 1]).concat([[lp(-1, -1, -1), LOBBY + 1, LOBBY_H + 1]]))"))
+  for (const a of r) for (const b of r) {
+    if (a === b) continue
+    const hit = [0, 1, 2].every((i) => a[0][i] <= b[0][i] + b[i === 1 ? 2 : 1] && b[0][i] <= a[0][i] + a[i === 1 ? 2 : 1])
+    assert.ok(!hit, "重なる " + JSON.stringify([a, b]))
+  }
+  const lo = [0, 1, 2].map((i) => Math.min(...r.map((a) => a[0][i]))), hi = [0, 1, 2].map((i) => Math.max(...r.map((a) => a[0][i] + a[i === 1 ? 2 : 1])))
+  console.log("    上書き範囲:", lo.join(", "), "〜", hi.join(", "))
+})
+
+test("ロビー: 密閉・スポーン・パネル・見晴らし台", () => {
+  const s = new Sim(world())
+  const at = (...p) => [...s.eval(`lp(${p})`)]
+  const L = s.eval("LOBBY"), H = s.eval("LOBBY_H")
+  sealed(s, at(...s.eval("LOBBY_SPAWN")), at(-1, -1, -1), at(L, H, L))
+  for (const p of [at(...s.eval("LOBBY_SPAWN")), at(...s.eval("NPC_POS"))]) { assert.ok(s.free(p)); assert.ok(s.isSolid(p[0], p[1] - 1, p[2])) }
+  const seen = walk(s, at(...s.eval("LOBBY_SPAWN")))
+  const pads = JSON.parse(s.eval("JSON.stringify(PADS)"))
+  assert.strictEqual(pads.length, 7)
+  for (const p of pads) for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) {
+    assert.ok(seen.has(at(p.x + x, 0, p.z + z).join(",")), "パネルに乗れない " + p.id)
+    assert.match(s.block(...at(p.x + x, -1, p.z + z)), / Neon$/)
+    for (const q of pads) assert.ok(q === p || !(p.x + x >= q.x && p.x + x < q.x + 3 && p.z + z >= q.z && p.z + z < q.z + 3), "パネルが重なる")
+  }
+  assert.ok(seen.has(at(16, 4, 0).join(",")), "見晴らし台に登れない")
 })
 
 test("ロビー: 2人で20秒後に投票の多いモードが始まる", () => {
@@ -155,16 +208,90 @@ test("ロビー: 2人で20秒後に投票の多いモードが始まる", () => 
   assert.match(s.players[ids[0]].text.RightInfoText, /あと1人で開始/)
   ids.push(s.join("P2"), s.join("P3"))
   s.secs(2)
-  s.cb("onPlayerBoughtShopItem", ids[0], "vote", "freeze_tag", {})
+  s.cb("onPlayerBoughtShopItem", ids[0], "mode", "freeze_tag", {})
   s.say(ids[1], "!vote 3")
   s.say(ids[2], "!vote 王冠争奪戦")
-  assert.match(s.players[ids[0]].shop.vote.freeze_tag.customTitle, /2票/)
+  assert.match(s.players[ids[0]].shop.mode.freeze_tag.customTitle, /2票/)
   const t = s.t
   s.until(() => s.eval("M") !== null, 25, "開始")
   assert.ok(s.t - t > 15000 && s.t - t <= 21000, "待ち時間 " + (s.t - t))
   assert.strictEqual(s.eval("M.mode"), "freeze_tag")
+  assert.notStrictEqual(s.eval("stage"), s.eval("STAGES.tower"), "3人なのに広いステージ")
   s.until(() => s.eval("M.phase") === "play", 6, "START")
   for (const w of [/^氷鬼$/, /^3$/, /^2$/, /^1$/, /START!/]) assert.ok(s.flew(ids[0], w), String(w))
+  clean(s)
+})
+
+test("ロビー: 床のパネルと看板でモードとステージに投票し、その通りに始まる", () => {
+  const { s, ids } = lobby(3)
+  const o = [...s.eval("lp(0, 0, 0)")]
+  const pads = JSON.parse(s.eval("JSON.stringify(PADS)"))
+  const on = (id, pad) => { const p = pads.find((q) => q.id === pad); put(s, id, o[0] + p.x + 1.5, o[1] - 120, o[2] + p.z + 1.5) }
+  const got = (k, id) => s.eval(`votes.${k}["${id}"]`)
+  s.secs(1)
+  // 看板は 7 枚。名前と票数が出る
+  assert.strictEqual(Object.values(s.meshes).filter((m) => m.type === "BloxdBlock").length, 7)
+  // 通り過ぎただけでは入らない
+  on(ids[0], "mode:crown_tag")
+  s.step(3)
+  put(s, ids[0], o[0] + 8.5, o[1] - 120, o[2] + 16.5)
+  s.step(10)
+  assert.strictEqual(got("mode", ids[0]), undefined, "通り過ぎただけで投票された")
+  // 乗って待つと入る。モードとステージは別々に数え、乗り換えると票が移る
+  on(ids[0], "mode:crown_tag"); on(ids[1], "stage:shaft"); on(ids[2], "stage:tower")
+  s.step(12)
+  assert.strictEqual(got("mode", ids[0]), "crown_tag")
+  assert.strictEqual(got("stage", ids[1]), "shaft")
+  assert.ok(s.flew(ids[0], /王冠争奪戦 に投票/))
+  const n = s.chat.length
+  s.step(40)
+  assert.strictEqual(s.chat.length, n, "乗り続けると何度も投票される")
+  on(ids[0], "stage:shaft")
+  s.step(12)
+  assert.strictEqual(got("mode", ids[0]), "crown_tag")
+  assert.strictEqual(got("stage", ids[0]), "shaft")
+  assert.match(s.players[ids[0]].shop.stage.shaft.customTitle, /2票/)
+  const sign = Object.values(s.meshes).find((m) => /ツインシャフト/.test(m.name))
+  assert.match(sign.set.nameTagInfo.subtitle[0].str, /2票/)
+  s.secs(1.1)
+  assert.match(s.players[ids[2]].text.RightInfoText, /モード投票 {2}王冠争奪戦 {2}1票/)
+  assert.match(s.players[ids[2]].text.RightInfoText, /ステージ投票 {2}ツインシャフト {2}2票/)
+  // 看板を右クリックしても投票できる
+  const box = Object.keys(s.meshes).find((k) => /クロスボックス/.test(s.meshes[k].name))
+  s.cb("onPlayerAltAction", ids[2], 1, 1, 1, "Air", box)
+  assert.strictEqual(got("stage", ids[2]), "box")
+  // 退出した人の票は消える
+  s.leave(ids[1])
+  assert.match(s.players[ids[0]].shop.stage.shaft.customTitle, /1票/)
+  s.say(ids[2], "!stage 3")
+  assert.strictEqual(got("stage", ids[2]), "shaft")
+  s.until(() => s.eval("M") !== null, 25, "開始")
+  assert.strictEqual(s.eval("M.mode"), "crown_tag")
+  assert.strictEqual(s.eval("stage"), s.eval("STAGES.shaft"))
+  assert.ok(s.flew(ids[0], /ステージ: ツインシャフト/))
+  assert.strictEqual(s.eval("Object.keys(votes.mode).length + Object.keys(votes.stage).length"), 0)
+  s.step(3)
+  assert.match(s.players[ids[0]].text.RightInfoText, /ステージ {2}ツインシャフト/)
+  assert.ok(s.eval(`inArena(P["${ids[0]}"].pos, 0)`))
+  clean(s)
+})
+
+test("ロビー: 看板が消えても作り直し、投票が無ければ人数に合うステージ", () => {
+  const { s } = lobby(1)
+  s.secs(1)
+  const id = Object.keys(s.meshes).find((k) => s.meshes[k].type === "BloxdBlock")
+  delete s.meshes[id]
+  s.cb("onEntityDeleted", id)
+  s.secs(2)
+  assert.strictEqual(Object.values(s.meshes).filter((m) => m.type === "BloxdBlock").length, 7)
+  for (let i = 2; i <= 9; i++) {
+    s.join("P" + i)
+    s.step(45)
+    const seen = new Set()
+    for (let k = 0; k < 40; k++) seen.add(s.eval("decideStage()"))
+    assert.deepStrictEqual([...seen].sort(), i <= 4 ? ["box", "shaft"] : i <= 7 ? ["box", "tower"] : ["tower"], i + "人")
+    s.eval("lobbyEndsAt = 0")
+  }
   clean(s)
 })
 
@@ -191,8 +318,11 @@ test("ロビー: 外に落ちたら戻す・NPC・持ち物", () => {
   assert.strictEqual(s.players[ids[0]].opened, "kit")
   s.secs(1)
   s.use(ids[0], 1)
-  assert.strictEqual(s.players[ids[0]].opened, "vote")
-  s.players[ids[0]].pos = [51, 100, 20]
+  assert.strictEqual(s.players[ids[0]].opened, "mode")
+  s.secs(1)
+  s.use(ids[0], 2)
+  assert.strictEqual(s.players[ids[0]].opened, "title")
+  s.players[ids[0]].pos = [53, 100, 20]
   s.secs(2)
   assert.ok(s.players[ids[0]].pos[1] >= 129.9, String(s.players[ids[0]].pos))
   assert.strictEqual(s.cb("onPlayerAttemptChangeBlock", ids[0]), "preventChange")
@@ -642,6 +772,191 @@ test("能力: 押しっぱなしで連打表示しない・ボタン・落下", 
   clean(s)
 })
 
+test("操作感: 先行入力・タッチで能力リセット", () => {
+  const { s, me, p } = ability("runner", 0, [3.5, 0, 36.5], [1, 0, 0])
+  const first = st(s, me, "cd").main
+  s.t += 0
+  while (first - s.t > 200) s.step()
+  put(s, me, 3.5, 0, 36.5)
+  s.step(1)
+  s.use(me, 0)
+  assert.strictEqual(st(s, me, "buffer"), "main")
+  assert.ok(!s.fly.some((f) => f[0] === me && /あと/.test(f[1])), "先行入力なのに待ち時間を出した")
+  s.step(5)
+  assert.ok(st(s, me, "cd").main > first && p.pos[0] > 4, "先行入力が発動しない")
+  assert.strictEqual(st(s, me, "buffer"), "")
+  assert.ok(p.opts.airAccScale > 1)
+  clean(s)
+  const m = match(4, "infection")
+  spread(m.s, m.ids)
+  const o = role(m.s, "oni")[0]
+  m.s.eval(`P["${o}"].cd.main = now() + 3000; P["${o}"].cooling.main = true`)
+  m.s.hit(o, role(m.s, "runner")[0])
+  m.s.step()
+  assert.ok(st(m.s, o, "cd").main <= m.s.t && m.s.flew(o, /能力リセット/))
+  assert.strictEqual(st(m.s, o, "cooling").main, false)
+  clean(m.s)
+})
+
+test("操作感: フックの狙い補助・照準の表示・途中で切り離し", () => {
+  // 柱の横をわずかに外した向き (3 階の上を通り、22 ブロック以内にまっすぐ当たる物は無い)
+  let r = ability("spider", 0, [16.5, 15, 16.5], [0, 0, 1], { before: (s, me) => s.step(6) })
+  const { s, me, p } = r
+  let tried = 0, helped = 0
+  for (let i = 0; i < 600 && helped < 5; i++) {
+    const d = [Math.random() - 0.5, Math.random() * 0.4 - 0.1, Math.random() - 0.5], n = Math.hypot(...d)
+    const v = d.map((k) => k / n)
+    put(s, me, 2.5, 6, 2.5)
+    aim(s, me, v)
+    const q = JSON.stringify(v)
+    if (s.eval(`!!rayBlock(eyeOf(P["${me}"]), ${q}, 22)`)) continue
+    tried++
+    if (s.eval(`!!findHook(P["${me}"], ${q})`)) helped++
+  }
+  console.log("    まっすぐでは外れる向き:", tried, " 補助で届いた:", helped)
+  assert.ok(helped > 0, "補助が働かない")
+  // 届くときは照準の横に出て、クールタイム中は消える
+  put(s, me, 5.5, 0, 25.5)
+  aim(s, me, [1, 0.4, 0])
+  s.eval(`P["${me}"].cd.main = 0; P["${me}"].hookUntil = 0; P["${me}"].lastAlt = 0`)
+  s.step(4)
+  assert.match(JSON.stringify(p.opts.crosshairText), /フック/)
+  s.use(me, 0)
+  s.step(5)
+  assert.strictEqual(p.opts.crosshairText, "")
+  // 途中でもう一度押すと上へ跳ね、元の着地点へは引っ張られない
+  const y = p.pos[1]
+  s.use(me, 0)
+  assert.ok(p.vel[1] >= 9 && st(s, me, "hookUntil") === 0)
+  s.step(4)
+  assert.ok(p.pos[1] > y + 1)
+  assert.ok(!Object.values(s.meshes).some((m) => m.type === "Box" && m.lost))
+  s.secs(2)
+  clean(s)
+})
+
+test("操作感: 高速ですれ違ってもタッチになる・遠ければならない", () => {
+  for (const [z, want] of [[0.5, "oni"], [3, "runner"]]) {
+    const { s, ids } = match(3, "infection")
+    spread(s, ids)
+    s.step(2)
+    const o = role(s, "oni")[0], r = role(s, "runner")[0]
+    put(s, r, 12.5, 0, 36.5)
+    put(s, o, 10.9, 0, 36.5 - z)
+    s.step(1)
+    if (want === "oni") { s.eval(`setRole(P["${r}"], "runner")`); put(s, o, 10.6, 0, 36.5 - z) }
+    s.eval(`P["${r}"].safeUntil = 0; P["${o}"].noTouchUntil = 0`)
+    s.players[o].pos = [14.4, 120, 36.5 - z]
+    s.step(1)
+    assert.strictEqual(st(s, r, "role"), want)
+  }
+})
+
+test("演出: 捕まった見た目・残像が消える・結果で片付く", () => {
+  let r = ability("spider", 1, [20.5, 0, 3.5], [0, 0, 1], { before: (s, me, ot) => ot.forEach((o, i) => put(s, o, 20.5 + (i ? -4 : 4), 0, 3.5)) })
+  const oni = role(r.s, "oni")[0]
+  assert.strictEqual(r.s.players[oni].nodes.TorsoNode, "Cobweb")
+  r.s.secs(2.7)
+  assert.ok(!r.s.players[oni].nodes.TorsoNode && r.s.players[oni].opts.cameraTint === null)
+  clean(r.s)
+  r = ability("chrono", 1, [20.5, 0, 3.5], [0, 0, 1], { before: (s, me, ot) => ot.forEach((o, i) => put(s, o, 20.5 + (i ? -4 : 4), 0, 3.5)) })
+  assert.strictEqual(r.s.players[role(r.s, "oni")[0]].nodes.TorsoNode, "Yellow Glass")
+  r.s.say("p1", "!stop")
+  r.s.step(3)
+  assert.ok(!Object.values(r.s.players).some((p) => p.nodes.TorsoNode), "ロビーまで残った")
+  clean(r.s)
+  r = ability("teleporter", 0, [3.5, 0, 36.5], [1, 0, 0])
+  const ghosts = () => Object.values(r.s.meshes).filter((m) => m.type === "Person" && m.set.opacity < 1).length
+  assert.strictEqual(ghosts(), 1)
+  r.s.secs(0.7)
+  assert.strictEqual(ghosts(), 0)
+  clean(r.s)
+})
+
+test("称号: 解放・自動装備・表示・選択・保存・不正値", () => {
+  let { s, ids } = match(4, "infection")
+  spread(s, ids)
+  const o = role(s, "oni")[0]
+  for (const r of role(s, "runner")) s.hit(o, r)
+  s.secs(5)
+  assert.ok(s.flew(o, /称号獲得: 初勝利/))
+  assert.strictEqual(st(s, o, "title"), "first")
+  assert.match(JSON.stringify(s.players[o].set.nameTagInfo.subtitle), /【初勝利】/)
+  assert.strictEqual(s.players[o].set.lobbyLeaderboardValues.title, "初勝利")
+  s.secs(6)
+  assert.strictEqual(s.eval("M"), null)
+  const shop = s.players[o].shop.title
+  assert.strictEqual(Object.keys(shop).length, s.eval("TITLES.length"))
+  assert.ok(shop.first.isSelected && shop.rookie.canBuy && !shop.demon.canBuy && shop.demon.buyButtonText === "3 / 100")
+  // 持っていない称号は付けられない
+  s.cb("onPlayerBoughtShopItem", o, "title", "demon", {})
+  s.say(o, "!title king")
+  assert.strictEqual(st(s, o, "title"), "first")
+  s.say(o, "!title 新人")
+  assert.strictEqual(st(s, o, "title"), "rookie")
+  s.say(o, "!title 初勝利")
+  // 入り直しても残る。獲得の知らせは二度出ない
+  const name = s.players[o].name
+  s.leave(o)
+  const n = s.fly.length
+  const again = s.join(name)
+  s.secs(3)
+  assert.strictEqual(st(s, again, "title"), "first")
+  assert.strictEqual(st(s, again, "st.games"), 1)
+  assert.strictEqual(s.fly.slice(n).filter((f) => /称号獲得/.test(f[1])).length, 0)
+  clean(s)
+  // 壊れた記録や、条件を満たしていない称号の指定は初期値に戻す
+  const b = new Sim({ ...world(), db: { db_X: { pta_stats: "{broken", pta_title: "king" }, db_Y: { pta_stats: '{"games":"abc","streak":-4,"bestStreak":5}', pta_title: "invincible" } } })
+  const x = b.join("X"), y = b.join("Y")
+  b.secs(1)
+  assert.strictEqual(st(b, x, "title"), "rookie")
+  assert.strictEqual(st(b, x, "canSave"), true)
+  assert.strictEqual(st(b, y, "title"), "invincible")
+  assert.strictEqual(st(b, y, "st.games"), 0)
+  assert.strictEqual(st(b, y, "st.streak"), 0)
+})
+
+test("称号: 連勝・爆弾に触れず勝利・救出・練習では増えない", () => {
+  const { s, ids } = lobby(3)
+  s.say(ids[0], "!start hot_potato tower")
+  s.until(() => s.eval("M.phase") === "play", 10, "開始")
+  s.step(2)
+  spread(s, ids)
+  const b1 = role(s, "bomb")[0]
+  s.until(() => role(s, "spec").length === 1, 21, "爆発")
+  const b2 = role(s, "bomb")[0], win = ids.find((i) => i !== b1 && i !== b2)
+  spread(s, ids.filter((i) => i !== b1))
+  s.until(() => s.eval("M.phase") === "result", 21, "決着")
+  assert.strictEqual(st(s, win, "st.cleanBomb"), 1)
+  assert.strictEqual(st(s, win, "st.bombWins"), 1)
+  assert.strictEqual(st(s, win, "st.streak"), 1)
+  assert.strictEqual(st(s, b2, "st.streak"), 0)
+  s.until(() => s.eval("M") === null, 10, "ロビー")
+  // 途中退出で連勝が切れる
+  s.secs(1)
+  s.say(ids[0], "!start crown_tag tower")
+  s.secs(6)
+  s.leave(win)
+  assert.strictEqual(JSON.parse(s.db[s.db.db_P1 === undefined ? "" : "db_P" + (ids.indexOf(win) + 1)].pta_stats).streak, 0)
+  clean(s)
+  // 救出
+  const f = match(4, "freeze_tag")
+  spread(f.s, f.ids)
+  const [p, q] = role(f.s, "runner")
+  f.s.hit(role(f.s, "oni")[0], p)
+  f.s.secs(1)
+  near(f.s, q, p)
+  f.s.step(2)
+  assert.strictEqual(st(f.s, q, "st.rescues"), 1)
+  // 練習
+  const solo = lobby(1)
+  solo.s.say(solo.ids[0], "!start infection box")
+  solo.s.secs(135)
+  assert.strictEqual(solo.s.eval("M"), null)
+  assert.strictEqual(st(solo.s, solo.ids[0], "st.games"), 0)
+  assert.strictEqual(st(solo.s, solo.ids[0], "st.escapes"), 0)
+})
+
 test("ショップ: 購入・装備・残高不足・再入室後も保持", () => {
   const { s, ids } = lobby(2)
   const [a, b] = ids
@@ -751,7 +1066,7 @@ test("コードの読み込み直し・未建築・消えたマップ", () => {
   clean(w)
 })
 
-test("通し: 8人の自動プレイで4モードを各2試合", () => {
+test("通し: 8人の自動プレイで4モードを3ステージ", () => {
   const { s, ids } = lobby(8)
   const kits = s.eval("KIT_KEYS")
   ids.forEach((id, i) => s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${kits[i]}"`))
@@ -773,12 +1088,13 @@ test("通し: 8人の自動プレイで4モードを各2試合", () => {
       }
       p.jump = Math.random() < 0.3
       if (Math.random() < 0.05) { const slot = Math.random() < 0.6 ? 0 : 1; const before = st(s, id, "cd")[slot ? "sub" : "main"]; s.use(id, slot); if (st(s, id, "cd")[slot ? "sub" : "main"] !== before) { const k = st(s, id, "mKit") + slot; uses[k] = (uses[k] || 0) + 1 } }
-      assert.ok(p.pos[1] > 118 && p.pos[1] < 142 && p.pos[0] > -1 && p.pos[0] < 41 && p.pos[2] > -1 && p.pos[2] < 41, "脱走 " + p.pos)
+      assert.ok(s.eval(`inArena([${p.pos}], -0.01)`), "脱走 " + s.eval("stage.name") + " " + p.pos)
     }
   }
   let ends = 0
-  for (const mode of [1, 2, 3, 4, 1, 2, 3, 4]) {
-    s.say(ids[0], "!start " + mode)
+  for (let i = 0; i < 12; i++) {
+    const mode = (i % 4) + 1
+    s.say(ids[0], "!start " + mode + " " + ((i % 3) + 1))
     s.until(() => s.eval("M && M.phase") === "result", 200, "試合 " + mode)
     s.until(() => s.eval("M") === null, 10, "ロビー")
     ends++
@@ -787,7 +1103,9 @@ test("通し: 8人の自動プレイで4モードを各2試合", () => {
     assert.strictEqual(s.world.size, w.size, "試合後にブロックが残った")
   }
   clean(s)
-  assert.strictEqual(ends, 8)
+  assert.strictEqual(ends, 12)
+  assert.ok(!Object.values(s.meshes).some((m) => m.name === ""), "残像やワイヤーが残った")
+  assert.ok(ids.every((id) => st(s, id, "st.games") === 12))
   assert.strictEqual(Object.keys(uses).length, 16, "使われた能力 " + JSON.stringify(uses))
   console.log("    最大の引数:", s.maxArg, "バイト  使った API:", s.used.size, " タッチ合計:", ids.reduce((n, id) => n + st(s, id, "tags"), 0))
 })
