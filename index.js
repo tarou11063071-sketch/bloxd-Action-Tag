@@ -18,6 +18,7 @@ const CFG = {
   lobby: { dx: 42, dy: 10, dz: 9 },   // ロビー
   box: { dx: 66, dy: 5, dz: 8 },      // クロスボックス (小)
   shaft: { dx: 43, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
+  practice: { dx: 66, dy: 5, dz: 34 }, // 練習部屋
 
   // --- 進行 ---
   minPlayers: 2,
@@ -44,6 +45,7 @@ const CFG = {
   speedFov: 1.3,         // 速く動いたときに視野が広がる強さ (1 が標準)
   bufferMs: 350,         // クールタイムがあと少しのときの先行入力を受け付ける時間
   hookAssist: 0.12,      // フックが外れたとき、近くの壁を探す広さ
+  practiceCdMs: 1000,    // 練習部屋でのクールタイムの上限 (本番より短くして何度も試せるように)
   gravity: 20,           // 打ち上げ計算用の重力 (Bloxd の標準値)
 
   // --- 建築 ---
@@ -55,7 +57,7 @@ const CFG = {
 // ロビーの内部はこの大きさに合わせて設計してある (変更不可)
 const LOBBY = 22
 const LOBBY_H = 8
-const MAP_VERSION = 2
+const MAP_VERSION = 3
 
 const COL = {
   white: "#ffffff", gray: "#aab4c2", gold: "#ffd34d", red: "#ff4d4d", orange: "#ff9a3d",
@@ -200,6 +202,7 @@ const MODE_KEYS = Object.keys(MODES)
 // hat = 頭の上の目印 [ブロック, 大きさ]
 const ROLES = {
   lobby: { label: "待機中", color: COL.gray, tag: "" },
+  practice: { label: "練習中", color: COL.green, tag: "[練習] " },
   afk: { label: "休憩中", color: COL.dark, tag: "[休憩中] " },
   oni: { label: "鬼", color: COL.red, tag: "[鬼] ", tint: "#ff3b3b", hat: ["Red Neon", 0.35], goal: "逃走者にタッチしろ!" },
   runner: { label: "逃走者", color: COL.blue, tag: "", goal: "鬼から逃げろ!" },
@@ -305,13 +308,14 @@ let nextSecAt = 0
 let lobbyEndsAt = 0     // 0 = カウントダウンしていない
 let votes = { mode: {}, stage: {} }   // それぞれ プレイヤーID -> キー
 let stage = STAGES.tower       // 今の試合で使うステージ
-let signs = {}          // 投票パネルの看板 "mode:infection" -> エンティティID
+let dummies = []        // 練習部屋の人形
+let sessionSeq = 0
 let tasks = []          // 予約した処理
 let temps = []          // 一時設置したブロック
 let build = null        // 建築の進行状況
 let mapReady = null     // null = 未確認
 let mapPartial = false  // 建築で飛ばしたマスがある
-let npcId = null
+let npcIds = {}         // 案内役のキー -> エンティティID
 const errs = []
 let errCount = 0
 
@@ -335,9 +339,10 @@ function guard(where, fn, fallback) {
 function later(ms, fn, inMatch) {
   tasks.push({ at: now() + ms, fn, match: inMatch && M ? M.id : 0 })
 }
-// later のプレイヤー版。退出していたら何もしない
+// later のプレイヤー版。退出したり、試合・練習・ロビーの間を移動したりしたら取り消す
 function laterFor(s, ms, fn) {
-  later(ms, () => { if (P[s.id] === s) fn() }, true)
+  const id = s.session
+  later(ms, () => { if (P[s.id] === s && s.session === id) fn() })
 }
 function runTasks() {
   if (!tasks.length) return
@@ -372,7 +377,12 @@ const all = () => Object.keys(P).map((id) => P[id])
 const players = () => (M ? M.ids.map((id) => P[id]).filter((s) => s && s.role !== "spec") : [])
 const joined = () => (M ? M.ids.map((id) => P[id]).filter(Boolean) : [])
 const withRole = (role) => joined().filter((s) => s.role === role)
-const playing = (s) => !!(M && M.phase === "play" && s && s.inMatch && s.role !== "spec")
+const inPlay = (s) => !!(M && M.phase === "play" && s && s.inMatch && s.role !== "spec")
+// 能力を使える状態か (試合中か、練習部屋の中)
+const playing = (s) => !!s && (s.practice || inPlay(s))
+const trainees = () => all().filter((s) => s.practice)
+// 能力が届く相手。練習部屋では人形だけ
+const targets = (s) => (s.practice ? dummies : players())
 
 // --- 文字 ---
 function txt(str, color, size, bold) {
@@ -383,8 +393,9 @@ function txt(str, color, size, bold) {
 }
 const say = (s, str, color) => call("sendMessage", s.id, [txt(str, color)])
 const sayAll = (str, color) => { for (const s of all()) say(s, str, color) }
-const big = (s, str, color, size, life) => call("sendFlyingMiddleMessage", s.id, [txt(str, color, size || 40, true)], 100, life || 1300)
-const small = (s, str, color) => call("sendFlyingMiddleMessage", s.id, [txt(str, color || COL.white, 24, true)], 60, 900)
+// 人形 (dummy) には画面も音も無いので何もしない
+const big = (s, str, color, size, life) => s.dummy || call("sendFlyingMiddleMessage", s.id, [txt(str, color, size || 40, true)], 100, life || 1300)
+const small = (s, str, color) => s.dummy || call("sendFlyingMiddleMessage", s.id, [txt(str, color || COL.white, 24, true)], 60, 900)
 function tellOthers(except, str, color) {
   for (const s of joined()) if (except.indexOf(s) < 0) small(s, str, color)
 }
@@ -393,7 +404,7 @@ function tellOthers(except, str, color) {
 const sound = (s, name, vol, rate) => call("playSound", s.id, name, vol, rate)
 const soundAt = (pos, name, vol, rate, far) => call("broadcastSound", name, vol, rate, { playerIdOrPos: pos, maxHearDist: far || 30, refDistance: 6 })
 const soundMatch = (name, vol, rate) => { for (const s of joined()) sound(s, name, vol, rate) }
-const shake = (s, power, ms) => call("shakePlayerCamera", s.id, power, ms)
+const shake = (s, power, ms) => s.dummy || call("shakePlayerCamera", s.id, power, ms)
 function preset(id, pos, r) {
   const k = r || 0.6
   call("playParticleEffect", { presetId: id, pos1: [pos[0] - k, pos[1], pos[2] - k], pos2: [pos[0] + k, pos[1] + k * 2, pos[2] + k] })
@@ -454,10 +465,13 @@ function bodyFree(p) {
   }
   return true
 }
-function inArena(p, m) {
-  const a = ap(0, 0, 0)
-  const n = stage.size - m
-  return p[0] >= a[0] + m && p[0] <= a[0] + n && p[2] >= a[2] + m && p[2] <= a[2] + n && p[1] >= a[1] - 0.6 + Math.min(m, 0) && p[1] <= a[1] + stage.height - 1.8 - Math.min(m, 0)
+// s がいる場所 (ステージか練習部屋) の内側か
+const zoneOf = (s) => (s.practice ? ROOM : stage)
+function inArena(p, m, zone) {
+  zone = zone || stage
+  const a = at(zone.at, 0, 0, 0)
+  const n = zone.size - m
+  return p[0] >= a[0] + m && p[0] <= a[0] + n && p[2] >= a[2] + m && p[2] <= a[2] + n && p[1] >= a[1] - 0.6 + Math.min(m, 0) && p[1] <= a[1] + zone.height - 1.8 - Math.min(m, 0)
 }
 // 視線の先で最初に当たる固体ブロックを探す
 function rayBlock(o, d, max) {
@@ -555,17 +569,17 @@ function newPlayer(id) {
   return {
     id, name: String(call("getEntityName", id) || "Player"), dbId: call("getPlayerDbId", id) || "",
     coins: 0, wins: 0, tags: 0, kits: FREE_KITS.slice(), kit: "spider",
-    title: "rookie", titles: ["rookie"], st: newStats(), saved: {}, canSave: false, prev: null, pad: "", padAt: 0,
+    title: "rookie", titles: ["rookie"], st: newStats(), saved: {}, canSave: false, prev: null,
     afk: false, inMatch: false, role: "lobby", pos: call("getPosition", id) || [0, 0, 0],
     opts: {}, look: {}, move: {}, hold: null, hudText: "", hudDirty: true, board: "", flash: "", flashUntil: 0,
     lastAlt: 0, cdMsgAt: 0, creative: false, bouncedAt: 0, flingId: 0,
     ready: false, arrow: false, shopAt: 0, ...freshMatchState("spider"),
   }
 }
-// 試合ごとに初期化する値
+// 試合・練習・ロビーに入るたびに初期化する値
 function freshMatchState(kit) {
   return {
-    mKit: kit, cd: { main: 0, sub: 0 }, cooling: { main: false, sub: false },
+    session: ++sessionSeq, practice: false, mKit: kit, cd: { main: 0, sub: 0 }, cooling: { main: false, sub: false },
     boostUntil: 0, boostMul: 1, slowUntil: 0, slowMul: 1, invisUntil: 0, glideUntil: 0, wrap: null, trail: null, buffer: "", hookUntil: 0, hadBomb: false,
     noTouchUntil: 0, safeUntil: 0, frozenAt: 0, anchor: null,
     mTags: 0, points: 0, crownSec: 0, survive: 0, firstOni: false, paid: {},
@@ -673,7 +687,7 @@ function attach(s, node, hat, offset) {
   else call("updateEntityNodeMeshAttachment", s.id, node, null)
 }
 
-const kitNow = (s) => KITS[s.inMatch ? s.mKit : s.kit]
+const kitNow = (s) => KITS[s.inMatch || s.practice ? s.mKit : s.kit]
 const roleKey = (s) => (s.role === "lobby" && s.afk ? "afk" : s.role)
 
 function applyLook(s) {
@@ -713,7 +727,12 @@ function updateHud(s) {
   const rows = []
   const row = (k, v, c) => rows.push(txt(k + "  ", COL.gray), txt(v + "\n", c))
   let top = null
-  if (M && M.phase !== "result") {
+  if (s.practice) {
+    const wait = M ? "試合中 (次の試合から参加)" : lobbyStatus()
+    row("モード", "練習部屋", COL.green)
+    row("次の試合", wait, lobbyEndsAt ? COL.green : COL.gray)
+    top = [txt(lobbyEndsAt ? "練習部屋  試合開始まで " : "練習部屋  ", COL.white, 20, true), txt(wait, lobbyEndsAt ? COL.green : COL.gray, 20, true)]
+  } else if (M && M.phase !== "result") {
     const mode = MODES[M.mode]
     const bomb = M.mode === "hot_potato" && !M.solo
     const left = M.phase === "intro" ? "まもなく" : bomb ? "爆発まで " + Math.max(0, Math.ceil((M.roundEndsAt - t) / 1000)) + "秒" : mmss(M.endsAt - t)
@@ -794,7 +813,20 @@ function refreshTitleShop(s) {
   })
 }
 
-// 投票は「モード」と「ステージ」の 2 種類。ショップ・床のパネル・コマンドのどれからでもできる
+// 練習部屋で使う Kit。持っていない Kit も試せる
+function refreshPracticeShop(s) {
+  KIT_KEYS.forEach((key, i) => {
+    const k = KITS[key]
+    const on = s.practice && s.mKit === key
+    call("createShopItemForPlayer", s.id, "practice", key, {
+      image: k.icon, canBuy: !on, isSelected: on, sortPriority: KIT_KEYS.length - i, customTitle: k.name,
+      buyButtonText: on ? "練習中" : s.practice ? "このKitに替える" : "このKitで練習",
+      description: "通常: " + k.main.name + "\n" + k.main.text + "\nスキル: " + k.sub.name + "\n" + k.sub.text + "\n常時: " + k.passive,
+    })
+  })
+}
+
+// 投票は「モード」と「ステージ」の 2 種類。ショップかコマンドで行う
 const BALLOTS = { mode: { label: "モード", list: MODES }, stage: { label: "ステージ", list: STAGES } }
 const voteCount = (kind, key) => Object.keys(votes[kind]).filter((id) => P[id] && votes[kind][id] === key).length
 function refreshVoteShop(s) {
@@ -812,7 +844,6 @@ function refreshVoteShop(s) {
 }
 function votesChanged() {
   for (const o of all()) { refreshVoteShop(o); o.hudDirty = true }
-  for (const pad of PADS) refreshSign(pad)
 }
 function vote(s, kind, key) {
   const m = BALLOTS[kind].list[key]
@@ -863,6 +894,7 @@ function chooseKit(s, key) {
     small(s, k.name + " を装備", k.color)
   }
   if (s.inMatch) say(s, "装備の変更は次の試合から反映されます", COL.gray)
+  if (s.practice) enterPractice(s, key)
   savePlayer(s)
   refreshKitShop(s)
   applyLook(s)
@@ -885,6 +917,7 @@ function slow(s, mul, ms, wrap) {
   s.slowUntil = now() + ms
   s.wrap = wrap || null
   preset("slownessInner", s.pos, 0.6)
+  if (s.dummy) return
   applyLook(s)
 }
 // いまの状態から速度と効果を決めて、変わったものだけ反映する
@@ -895,14 +928,15 @@ function syncMove(s) {
   const slowed = s.slowUntil > t
   const invis = s.invisUntil > t
   const kit = kitNow(s)
-  let mul = s.inMatch && s.role !== "spec" ? kit.speed || 1 : 1
+  const active = s.practice || s.inMatch
+  let mul = active && s.role !== "spec" ? kit.speed || 1 : 1
   if (boosted) mul *= s.boostMul
   if (slowed) mul *= s.slowMul
   opt(s, "speedMultiplier", stuck ? 0.001 : Math.round(mul * 1000) / 1000)
   opt(s, "jumpAmount", stuck ? 0.001 : slowed && s.slowMul < 0.4 ? 5 : 8)
   opt(s, "airFrictionScale", !stuck && s.glideUntil > t ? 0 : 1)
-  effect(s, "Speed", !stuck && s.inMatch && (boosted || FAST_ROLES[s.role]) ? CFG.oniSpeedLevel : 0)
-  opt(s, "airAccScale", s.inMatch && !stuck ? CFG.airControl : 1)
+  effect(s, "Speed", !stuck && active && (boosted || FAST_ROLES[s.role]) ? CFG.oniSpeedLevel : 0)
+  opt(s, "airAccScale", active && !stuck ? CFG.airControl : 1)
   const a = effect(s, "Slowness", slowed ? 1 : 0)
   const b = effect(s, "Invisible", invis ? 1 : 0)
   if (a || b) applyLook(s)
@@ -940,6 +974,7 @@ function keepFrozen(s) {
 }
 
 function teleport(s, p) {
+  if (s.dummy) return moveDummy(s, p)
   s.flingId++
   s.glideUntil = s.hookUntil = 0
   s.pos = p.slice()
@@ -950,6 +985,7 @@ function teleport(s, p) {
 }
 // 速度を与えて飛ばす。keep 回だけ打ち直し、glide ミリ秒は空気抵抗を切って、途中で失速しないようにする
 function fling(s, v, keep, glide, hurt) {
+  if (s.dummy) { s.vel = v.slice(); s.homeAt = now() + 3000; return }
   const id = ++s.flingId
   s.hookUntil = 0
   s.glideUntil = now() + (glide || 300)
@@ -1015,10 +1051,11 @@ function fireAbility(s, slot, quiet) {
     if (!quiet && ok) { small(s, ok, COL.gray); sound(s, "uiClick", 0.3, 0.7) }
     return
   }
-  s.cd[slot] = t + a.cd
+  const cd = s.practice ? Math.min(a.cd, CFG.practiceCdMs) : a.cd
+  s.cd[slot] = t + cd
   s.cooling[slot] = true
   giveAbilityItem(s, slot)
-  if (slot === "main") call("initiateMiddleScreenBar", s.id, a.cd)
+  if (slot === "main") call("initiateMiddleScreenBar", s.id, cd)
 }
 function giveAbilityItem(s, slot) {
   const a = KITS[s.mKit][slot]
@@ -1028,6 +1065,18 @@ function giveAbilityItem(s, slot) {
     customAttributes: { bar: { fraction: cooling ? 0.05 : 1, colour: cooling ? COL.red : COL.green } },
   })
 }
+// 能力まわりの毎 tick の処理 (試合と練習部屋で共通)
+function tickKit(s) {
+  checkCooldowns(s)
+  if (!playing(s)) return
+  tickTrail(s)
+  if (tickN % 4 === 0) aimHint(s)
+  if (s.mKit === "ninja" && s.role !== "frozen" && tickN % 2 === 0) tickNinja(s)
+  if (s.mKit === "chrono" && tickN % 5 === 0) {
+    s.hist.push({ t: now(), p: s.pos.slice() })
+    while (s.hist.length > 16) s.hist.shift()
+  }
+}
 function checkCooldowns(s) {
   for (const slot of ["main", "sub"]) {
     if (!s.cooling[slot] || now() < s.cd[slot]) continue
@@ -1035,17 +1084,18 @@ function checkCooldowns(s) {
     giveAbilityItem(s, slot)
     sound(s, slot === "main" ? "uiClick" : "harp_pling", 0.35, 1.5)
     if (s.buffer === slot && s.role !== "frozen") fireAbility(s, slot, true)
-    if (!M || M.phase !== "play") return
+    if (!playing(s)) return
   }
 }
 
 // 味方かどうか。爆弾鬼ごっこと王冠争奪戦は全員が敵
 function allied(a, b) {
   if (a === b) return true
+  if (a.practice) return !b.dummy
   if (M.mode !== "infection" && M.mode !== "freeze_tag") return false
   return (a.role === "oni") === (b.role === "oni")
 }
-const around = (s, r, test) => players().filter((o) => o !== s && o.role !== "frozen" && dist3(o.pos, s.pos) <= r && test(o))
+const around = (s, r, test) => targets(s).filter((o) => o !== s && o.role !== "frozen" && dist3(o.pos, s.pos) <= r && test(o))
 const foes = (s, r) => around(s, r, (o) => !allied(s, o) && o.safeUntil < now())
 
 // --- スパイダー ---
@@ -1093,7 +1143,7 @@ function useHook(s, d) {
     // 縁の近くに当たったら、その上に着地させる
     for (let k = 0; k <= 2 && !ledge; k++) {
       const top = [hit.x + 0.5, hit.y + k + 2.1, hit.z + 0.5]
-      if (inArena(top, 0) && !solid(hit.x, hit.y + k + 1, hit.z) && !solid(hit.x, hit.y + k + 2, hit.z)) { goal = top; ledge = true }
+      if (inArena(top, 0, zoneOf(s)) && !solid(hit.x, hit.y + k + 1, hit.z) && !solid(hit.x, hit.y + k + 2, hit.z)) { goal = top; ledge = true }
     }
   }
   const aim = (left) => {
@@ -1108,20 +1158,20 @@ function useHook(s, d) {
   const id = s.flingId
   const mine = () => P[s.id] === s && s.flingId === id && playing(s) && s.role !== "frozen"
   // 途中で予定の軌道から大きく外れていたら、残り時間で狙い直す
-  later(time * 500, () => {
+  laterFor(s, time * 500, () => {
     if (!mine()) return
     const t = time / 2
     const plan = [from[0] + v[0] * t, from[1] + v[1] * t - 0.5 * CFG.gravity * t * t, from[2] + v[2] * t]
     if (dist3(plan, s.pos) > 2.5) { const w = aim(Math.max(0.25, t)); call("setVelocity", s.id, w[0], w[1], w[2]) }
-  }, true)
+  })
   // 縁に着いたら勢いを落として乗りやすくする。手前で止まっていたら、上へ乗り上げさせる
   const f = flat([goal[0] - from[0], 0, goal[2] - from[2]])
-  if (ledge) later(time * 1000, () => {
+  if (ledge) laterFor(s, time * 1000, () => {
     if (!mine()) return
     const short = (goal[0] - s.pos[0]) * f[0] + (goal[2] - s.pos[2]) * f[2]
     if (short < 0.8) call("setVelocity", s.id, v[0] * 0.35, clamp(v[1] - CFG.gravity * time, -4, 5), v[2] * 0.35)
     else if (short < 3.5 && Math.abs(s.pos[1] - goal[1]) < 3) call("setVelocity", s.id, f[0] * 6, clamp((goal[1] - s.pos[1]) * 4, 5, 11), f[2] * 6)
-  }, true)
+  })
 
   // 見た目: 刺さった場所とプレイヤーを線でつなぎ、軌跡に光を置く
   const rope = call("attemptCreateMeshEntity", "Box", { width: 0.5, height: 0.5, depth: 0.5, diffuseColor: [255, 90, 90], emissiveColor: [255, 60, 60], lineToEId: s.id }, "")
@@ -1296,7 +1346,7 @@ function useBlink(s, d) {
       const p = [s.pos[0] + d[0] * r, s.pos[1] + d[1] * r + up, s.pos[2] + d[2] * r]
       if (up && d[1] > 0.3) break
       if (fl(p[1] + 0.02) > fl(p[1])) p[1] = fl(p[1]) + 1   // 床にわずかに埋まるのを防ぐ
-      if (inArena(p, 0.35) && bodyFree(p)) { to = p; break }
+      if (inArena(p, 0.35, zoneOf(s)) && bodyFree(p)) { to = p; break }
     }
   }
   if (!to) return "ここでは使えない"
@@ -1319,7 +1369,7 @@ function useBlink(s, d) {
 function findSwap(s, d) {
   let best = null
   let near = 99
-  for (const o of players()) {
+  for (const o of targets(s)) {
     if (o === s) continue
     const v = [o.pos[0] - s.pos[0], o.pos[1] + 0.9 - s.pos[1] - 1.5, o.pos[2] - s.pos[2]]
     const along = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]
@@ -1450,11 +1500,11 @@ function removeTemp(t) {
 function usePad(s) {
   const x = fl(s.pos[0]), z = fl(s.pos[2])
   let y = fl(s.pos[1] + 0.05)
-  if (isAir(x, y - 1, z) && y - 1 >= ap(0, 0, 0)[1]) y--   // 空中なら足の下に置く
-  if (!isAir(x, y, z) || !inArena([x + 0.5, y, z + 0.5], 0) || solid(x, y + 1, z) || solid(x, y + 2, z)) return "ここには置けない"
-  placeTemp([[x, y, z]], "Block of Emerald", 5000, { kind: "pad", x: x + 0.5, y: y + 1, z: z + 0.5 })
+  if (isAir(x, y - 1, z) && y - 1 >= at(zoneOf(s).at, 0, 0, 0)[1]) y--   // 空中なら足の下に置く
+  if (!isAir(x, y, z) || !inArena([x + 0.5, y, z + 0.5], 0, zoneOf(s)) || solid(x, y + 1, z) || solid(x, y + 2, z)) return "ここには置けない"
+  placeTemp([[x, y, z]], "Block of Emerald", 5000, { kind: "pad", practice: s.practice, x: x + 0.5, y: y + 1, z: z + 0.5 })
   // そのマスに立っている人 (自分も含む) は上に乗せて、そのまま打ち上げる
-  for (const o of players()) {
+  for (const o of s.practice ? trainees() : players()) {
     if (Math.abs(o.pos[0] - x - 0.5) < 0.8 && Math.abs(o.pos[2] - z - 0.5) < 0.8 && o.pos[1] > y - 1.7 && o.pos[1] < y + 1 && o.role !== "frozen") {
       teleport(o, [o.pos[0], y + 1.05, o.pos[2]])
       bounce(o)
@@ -1481,10 +1531,10 @@ function useGate(s) {
   for (let i = 0; i < 4 && !solid(x, y - 1, z); i++) y--
   const cells = []
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-    if (inArena([x + dx + 0.5, y, z + dz + 0.5], 0) && isAir(x + dx, y, z + dz) && solid(x + dx, y - 1, z + dz)) cells.push([x + dx, y, z + dz])
+    if (inArena([x + dx + 0.5, y, z + dz + 0.5], 0, zoneOf(s)) && isAir(x + dx, y, z + dz) && solid(x + dx, y - 1, z + dz)) cells.push([x + dx, y, z + dz])
   }
   if (!cells.length) return "床の上で使おう"
-  placeTemp(cells, "Yellow Carpet", 6000, { kind: "gate", owner: s.id, x: x + 0.5, y, z: z + 0.5 })
+  placeTemp(cells, "Yellow Carpet", 6000, { kind: "gate", practice: s.practice, owner: s.id, x: x + 0.5, y, z: z + 0.5 })
   preset("speedInner", [x + 0.5, y, z + 0.5], 1.5)
   preset("yellowFirecrackerLarge", [x + 0.5, y, z + 0.5])
   ring([x + 0.5, y, z + 0.5], 1.6, [255, 225, 90], "glint", 0.5)
@@ -1495,11 +1545,11 @@ function tickTemps() {
   const t = now()
   for (const g of temps) {
     if (g.until <= t) { removeTemp(g); g.done = true; continue }
-    if (!M || M.phase !== "play") continue
+    if (!g.practice && (!M || M.phase !== "play")) continue
     // 置いてある間、光を出し続けて場所を知らせる
     if (tickN % 5 === 0) burst([g.x, g.y + 0.1, g.z], g.kind === "pad" ? "arrow" : "z-particle", 8, g.kind === "pad" ? [90, 255, 150] : [255, 225, 90], { r: g.kind === "pad" ? 0.4 : 1.4, power: 3, size: 0.35, life: 0.8, dir1: [0, 0.8, 0], dir2: [0, 1.3, 0] })
     const owner = g.kind === "gate" ? P[g.owner] : null
-    for (const s of players()) {
+    for (const s of g.practice ? trainees() : players()) {
       const h = s.pos[1] - g.y
       if (g.kind === "pad" && Math.abs(s.pos[0] - g.x) < 0.8 && Math.abs(s.pos[2] - g.z) < 0.8 && h > -0.15 && h < 0.3) bounce(s)
       if (owner && Math.abs(s.pos[0] - g.x) < 1.7 && Math.abs(s.pos[2] - g.z) < 1.7 && h > -0.2 && h < 1.2 && allied(owner, s)) {
@@ -1510,9 +1560,10 @@ function tickTemps() {
   }
   if (temps.some((g) => g.done)) temps = temps.filter((g) => !g.done)
 }
+// 試合で置いた物を片付ける (練習部屋の物は時間で消える)
 function clearTemps() {
-  for (const g of temps) removeTemp(g)
-  temps = []
+  for (const g of temps) if (!g.practice) removeTemp(g)
+  temps = temps.filter((g) => g.practice)
 }
 
 // ----------------------------------------------------------------------------
@@ -1598,6 +1649,7 @@ function startMatch(key, stageKey) {
   lobbyEndsAt = 0
   votes = { mode: {}, stage: {} }
   for (const s of list) {
+    quitPractice(s)
     Object.assign(s, freshMatchState(s.kit))
     s.inMatch = true
     s.creative = call("getClientOption", s.id, "creative") === true
@@ -1624,15 +1676,16 @@ function startMatch(key, stageKey) {
   }
   return true
 }
-function enterArena(s, spot, top) {
+// Kit の能力アイテム・ボタン・体の設定を渡す
+function armKit(s, key) {
+  if (s.practice && key) {
+    s.flingId++
+    Object.assign(s, { mKit: key, cd: { main: 0, sub: 0 }, cooling: { main: false, sub: false }, buffer: "", hookUntil: 0, hist: [], airUsed: 0, boostUntil: 0, invisUntil: 0, trail: null })
+  }
   const kit = KITS[s.mKit]
-  if (s.creative) call("setClientOption", s.id, "creative", false)
-  lockItems(s, true)
-  opt(s, "canFly", false)
   opt(s, "fallDamage", !kit.noFall)
   opt(s, "airJumpCount", kit.airJump || 0)
-  opt(s, "highlightedHotbarSlots", [0, 1])
-  opt(s, "movementBasedFovScale", CFG.speedFov)
+  opt(s, "crosshairText", "")
   opt(s, "customButtons", [
     { id: "main", icon: kit.main.item, keycode: "KeyR", description: kit.main.name },
     { id: "sub", icon: kit.sub.item, keycode: "KeyF", description: kit.sub.name },
@@ -1641,7 +1694,18 @@ function enterArena(s, spot, top) {
   giveAbilityItem(s, "main")
   giveAbilityItem(s, "sub")
   call("setSelectedInventorySlotI", s.id, 0)
+}
+function readyBody(s) {
+  if (s.creative) call("setClientOption", s.id, "creative", false)
+  lockItems(s, true)
+  opt(s, "canFly", false)
+  opt(s, "movementBasedFovScale", CFG.speedFov)
   call("setHealth", s.id, 100)
+}
+function enterArena(s, spot, top) {
+  readyBody(s)
+  armKit(s)
+  opt(s, "highlightedHotbarSlots", [0, 1])
   const p = ap(spot[0], spot[1], spot[2])
   holdAt(s, p)
   // 外周にいる人は中央を、タワーの上にいる人は外側を見下ろす
@@ -1738,7 +1802,7 @@ function leaveMatch(s) {
 }
 
 function tryTouch(a, b, via) {
-  if (!a || !b || a === b || !playing(a) || !playing(b)) return
+  if (!a || !b || a === b || !inPlay(a) || !inPlay(b)) return
   const t = now()
   if (a.role === "frozen" || t < a.noTouchUntil || t < b.safeUntil) return
   MODES[M.mode].touch(a, b, via)
@@ -1820,15 +1884,8 @@ function matchTick() {
     touchNear()
     if (!M || M.phase !== "play") return
     for (const s of players()) {
-      checkCooldowns(s)
+      tickKit(s)
       if (!M || M.phase !== "play") return
-      tickTrail(s)
-      if (tickN % 4 === 0) aimHint(s)
-      if (s.mKit === "ninja" && s.role !== "frozen" && tickN % 2 === 0) tickNinja(s)
-      if (s.mKit === "chrono" && tickN % 5 === 0) {
-        s.hist.push({ t, p: s.pos.slice() })
-        while (s.hist.length > 16) s.hist.shift()
-      }
     }
     if (tickN % 4 === 0) updateArrows()
     const mode = MODES[M.mode]
@@ -1845,8 +1902,17 @@ function matchTick() {
 function lockItems(s, on) {
   for (const k of ["canChange", "inventoryItemsMoveable", "useFullInventory", "canCraft", "canPickUpItems"]) opt(s, k, !on)
 }
-const isBuilder = (s) => !s.inMatch && isAdmin(s) && call("getClientOption", s.id, "creative") === true
+// ロビーのホットバー。page はショップのカテゴリ、run があればそちらを実行する
+const LOBBY_ITEMS = [
+  { item: "Gold Coin", name: "Kitショップ", does: "開く", page: "kit" },
+  { item: "Diamond", name: "モード投票", does: "開く", page: "mode" },
+  { item: "Gold Key", name: "ステージ投票", does: "開く", page: "stage" },
+  { item: "Star Alloy", name: "称号", does: "開く", page: "title" },
+  { item: "Iron Sword", name: "練習部屋", does: "入る", run: (s) => enterPractice(s) },
+]
+const isBuilder = (s) => !s.inMatch && !s.practice && isAdmin(s) && call("getClientOption", s.id, "creative") === true
 function enterLobby(s) {
+  quitPractice(s)
   Object.assign(s, freshMatchState(s.kit))
   s.hold = null
   s.role = "lobby"
@@ -1858,44 +1924,24 @@ function enterLobby(s) {
   opt(s, "customButtons", [])
   opt(s, "crosshairText", "")
   opt(s, "movementBasedFovScale", 1)
-  s.pad = ""
   applyLook(s)
   syncMove(s)
   refreshKitShop(s)
   refreshVoteShop(s)
   refreshTitleShop(s)
+  refreshPracticeShop(s)
   s.hudDirty = true
   if (!mapReady) return
   lockItems(s, !isBuilder(s))
   opt(s, "showKillfeed", false)
   opt(s, "visionMinLightColour", "#8c8c8c")
   call("clearInventory", s.id)
-  call("setItemSlot", s.id, 0, "Gold Coin", null, { customDisplayName: "Kitショップ", customDescription: "右クリックで開く" })
-  call("setItemSlot", s.id, 1, "Diamond", null, { customDisplayName: "モード / ステージ投票", customDescription: "右クリックで開く。床のパネルに乗っても投票できる" })
-  call("setItemSlot", s.id, 2, "Star Alloy", null, { customDisplayName: "称号", customDescription: "右クリックで開く" })
+  LOBBY_ITEMS.forEach((k, i) => call("setItemSlot", s.id, i, k.item, null, { customDisplayName: k.name, customDescription: "右クリックで" + k.does }))
   call("setSelectedInventorySlotI", s.id, 0)
   call("setHealth", s.id, 100)
   const i = all().indexOf(s)
   holdAt(s, lp(LOBBY_SPAWN[0] - 2 + (i % 5), LOBBY_SPAWN[1], LOBBY_SPAWN[2]), true)
   call("setCameraDirection", s.id, [0, 0, -1])
-}
-// 投票パネルに乗った人の票を入れる。通り過ぎただけなら入れない。
-// 乗るたびに 1 回だけなので、乗ったままショップやコマンドで選び直しても上書きしない
-function tickPads() {
-  for (const s of all()) {
-    if (s.inMatch || !s.ready || s.hold) continue
-    const o = lp(0, 0, 0)
-    const x = s.pos[0] - o[0], y = s.pos[1] - o[1], z = s.pos[2] - o[2]
-    const pad = y > -0.5 && y < 1.5 ? PADS.filter((p) => x >= p.x && x < p.x + 3 && z >= p.z && z < p.z + 3)[0] : null
-    const id = pad ? pad.id : ""
-    if (id !== s.pad) { s.pad = id; s.padAt = now() } else if (pad && now() - s.padAt >= 300) {
-      s.padAt = Infinity
-      if (votes[pad.kind][s.id] === pad.key) continue
-      vote(s, pad.kind, pad.key)
-      beam([s.pos[0], s.pos[1], s.pos[2]], pad.rgb, 40)
-      ring(s.pos, 1, pad.rgb, "glint")
-    }
-  }
 }
 function lobbySecond() {
   if (build || !mapReady) { lobbyEndsAt = 0; return }
@@ -1912,12 +1958,137 @@ function lobbySecond() {
 }
 function keepInLobby(s) {
   if (s.hold || !mapReady || !s.ready) return
+  if (s.practice) {
+    if (!inArena(s.pos, -1, ROOM)) holdAt(s, at(ROOM.at, ...ROOM.spawn), true)
+    return
+  }
   const builder = isBuilder(s)
   lockItems(s, !builder)
   if (builder) return
   const a = lp(-1.5, -2, -1.5)
   const b = lp(LOBBY + 1.5, LOBBY_H + 1, LOBBY + 1.5)
   for (let i = 0; i < 3; i++) if (s.pos[i] < a[i] || s.pos[i] > b[i]) return holdAt(s, lp(...LOBBY_SPAWN), true)
+}
+
+// --- 練習部屋 ---
+// クールタイムが短く、人形を相手に全部の Kit を試せる部屋。コインや記録は増えない。
+// 試合の待機人数に数えられ、始まるときはそのまま試合へ移動する
+const ROOM = { at: CFG.practice, size: 24, height: 14, spawn: [12, 0, 20.5] }
+// 人形の立つ場所。walk があれば左右にその幅だけ歩く
+const DUMMY_SPOTS = [
+  { name: "練習人形 A", p: [10, 0, 11.5] }, { name: "練習人形 B", p: [14, 0, 11.5] }, { name: "動く人形", p: [12, 0, 7.5], walk: 3.5 },
+]
+function enterPractice(s, key) {
+  if (s.inMatch) return say(s, "試合中は入れません", COL.gray)
+  if (!mapReady || build) return say(s, "マップの準備中です", COL.gray)
+  if (s.practice) {
+    if (key && key !== s.mKit) {
+      armKit(s, key)
+      practiceTools(s)
+      small(s, KITS[key].name + " に変更", KITS[key].color)
+    }
+    return
+  }
+  const creative = call("getClientOption", s.id, "creative") === true
+  Object.assign(s, freshMatchState(key || s.kit))
+  s.practice = true
+  s.creative = creative
+  readyBody(s)
+  armKit(s)
+  practiceTools(s)
+  setRole(s, "practice")
+  holdAt(s, at(ROOM.at, ROOM.spawn[0] - 2 + (all().indexOf(s) % 5), ROOM.spawn[1], ROOM.spawn[2]), true)
+  call("setCameraDirection", s.id, [0, 0, -1])
+  big(s, "練習部屋", COL.green, 48, 1500)
+  say(s, "人形を相手に能力を試せます。Kitは持っていない物も選べます。試合が始まると自動で移動します。", COL.gray)
+}
+// ホットバー 3 番と 4 番、ショップの表示を今の Kit に合わせる
+function practiceTools(s) {
+  call("setItemSlot", s.id, 2, "Gold Coin", null, { customDisplayName: "Kitを変える", customDescription: "右クリックで開く" })
+  call("setItemSlot", s.id, 3, "Red Concrete", null, { customDisplayName: "ロビーへ戻る", customDescription: "右クリックで戻る" })
+  refreshPracticeShop(s)
+  applyLook(s)
+  s.hudDirty = true
+}
+// 練習部屋から出る前の後始末 (移動と持ち物は呼び出し側が行う)
+function quitPractice(s) {
+  if (!s.practice) return
+  s.practice = false
+  if (s.creative) call("setClientOption", s.id, "creative", true)
+}
+
+function makeDummies() {
+  clearDummies()
+  dummies = DUMMY_SPOTS.map((k) => {
+    const home = at(ROOM.at, ...k.p)
+    const id = call("attemptCreateMeshEntity", "Person", { size: 1, pose: "standing", textures: { head: "trader_blue" } }, k.name)
+    if (id) call("setPosition", id, home[0], home[1], home[2])
+    return { id, dummy: true, name: k.name, home, walk: k.walk || 0, step: 0, pos: home.slice(), vel: null, homeAt: 0, slowMul: 1, slowUntil: 0, safeUntil: 0, noTouchUntil: 0, touchedAt: 0, tag: "" }
+  }).filter((d) => d.id)
+}
+// 部屋に残っている人形を消す。コードを読み込み直す前の物も含む
+function clearDummies() {
+  const names = DUMMY_SPOTS.map((k) => k.name)
+  for (const e of call("getEntitiesInRect", at(ROOM.at, -1, -1, -1), at(ROOM.at, ROOM.size, ROOM.height, ROOM.size)) || []) {
+    if (!P[e] && names.indexOf(String(call("getEntityName", e))) >= 0) call("deleteMeshEntity", e)
+  }
+  dummies = []
+}
+function moveDummy(d, p) {
+  d.pos = p.slice()
+  d.vel = null
+  d.homeAt = now() + 3000
+  call("setPosition", d.id, p[0], p[1], p[2])
+}
+// 吹き飛ばされた動き・歩き・元の場所へ戻る動き
+function tickDummy(d) {
+  const t = now()
+  const slowed = d.slowUntil > t
+  if (d.vel) {
+    d.vel[1] -= CFG.gravity * 0.05
+    for (const i of [0, 2, 1]) {
+      const p = d.pos.slice()
+      p[i] += d.vel[i] * 0.05
+      if (inArena(p, 0.3, ROOM) && bodyFree(p)) d.pos = p
+      else { if (i === 1 && d.vel[1] < 0) d.vel[0] = d.vel[2] = 0; d.vel[i] = 0 }
+    }
+    call("setPosition", d.id, d.pos[0], d.pos[1], d.pos[2])
+  } else if (d.walk && !d.homeAt) {
+    d.step += 0.045 * (slowed ? d.slowMul : 1)
+    d.pos = [d.home[0] + Math.sin(d.step) * d.walk, d.home[1], d.home[2]]
+    call("setPosition", d.id, d.pos[0], d.pos[1], d.pos[2])
+  }
+  if (d.homeAt && t >= d.homeAt) {
+    preset("whiteFirecrackerSmall", d.pos)
+    moveDummy(d, [d.home[0] + Math.sin(d.step) * d.walk, d.home[1], d.home[2]])
+    d.homeAt = 0
+  }
+  const tag = slowed ? "鈍足 " + ((d.slowUntil - t) / 1000).toFixed(1) + "秒" : "近づくとタッチの練習"
+  if (tag !== d.tag) {
+    d.tag = tag
+    call("setTargetedPlayerSettingForEveryone", d.id, "nameTagInfo", { content: [txt(d.name, COL.white)], subtitle: [txt(tag, slowed ? COL.gold : COL.gray)] }, true)
+  }
+}
+function tickPractice() {
+  const list = trainees()
+  if (!list.length) { if (dummies.length) clearDummies(); return }
+  if (!dummies.length) {
+    const p = at(ROOM.at, ...ROOM.spawn)
+    if (tickN % 20 !== 0 || !call("isBlockInLoadedChunk", fl(p[0]), p[1], fl(p[2]))) return
+    makeDummies()
+  }
+  for (const d of dummies) guard("dummy", () => tickDummy(d))
+  for (const s of list) {
+    if (s.hold) continue
+    guard("practice", () => tickKit(s))
+    for (const d of dummies) {
+      if (now() - d.touchedAt < 1500 || !closeEnough(s, d)) continue
+      d.touchedAt = now()
+      hitFx(d.pos, "redFirecrackerSmall", "exp_levelup", 0.6, 1.2)
+      big(s, "タッチ!", COL.red, 36)
+      refund(s)
+    }
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -2110,15 +2281,41 @@ function shaftPlan() {
   return ops
 }
 
-// --- ロビー (西の壁沿いがモード投票、東がステージ投票、中央が NPC) ---
-const SPAWN_BLOCK = "Light Blue Neon"
-// 投票パネル。x, z は 3x3 の床の角。id は "種類:キー"
-const PADS = [
-  ["mode", "infection", "Red", [255, 90, 90]], ["mode", "hot_potato", "Orange", [255, 160, 60]],
-  ["mode", "freeze_tag", "Light Blue", [150, 230, 255]], ["mode", "crown_tag", "Yellow", [255, 215, 90]],
-].map((p, i) => ({ kind: p[0], key: p[1], block: p[2], rgb: p[3], id: p[0] + ":" + p[1], x: 2, z: 3 + i * 4 })).concat([
-  ["stage", "tower", "Cyan", [90, 230, 255]], ["stage", "box", "Orange", [255, 160, 60]], ["stage", "shaft", "Purple", [200, 130, 255]],
-].map((p, i) => ({ kind: p[0], key: p[1], block: p[2], rgb: p[3], id: p[0] + ":" + p[1], x: 17, z: 4 + i * 5 })))
+// --- 練習部屋 (中央に人形、片側に壁キック用の壁、反対側にフックの的になる足場) ---
+function practicePlan() {
+  const { ops, add, deck } = draft(ROOM.size, ROOM.height)
+  const S = ROOM.size
+  add(0, -1, 0, S - 1, -1, S - 1, "Lime Neon")
+  add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
+  frame(add, S, ROOM.height, [-1, 7, 16, S])
+  // 到着地点と人形の広場
+  add(9, -1, 19, 14, -1, 21, "Lime Concrete")
+  add(7, -1, 5, 16, -1, 14, "Lime Neon")
+  add(8, -1, 6, 15, -1, 13, "Gray Concrete")
+  // 壁キック用の 2 枚壁と、登った先の足場
+  add(1, 0, 8, 1, 8, 13, "Purple Concrete")
+  add(6, 0, 8, 6, 8, 13, "Purple Concrete")
+  add(1, 8, 8, 1, 8, 13, "Purple Neon")
+  add(6, 8, 8, 6, 8, 13, "Purple Neon")
+  deck(add, 1, 14, 6, 17, 8, "Purple Concrete", "Purple Neon")
+  // フックの的: 高さの違う足場
+  deck(add, 19, 3, 22, 6, 4, "Red Concrete", "Red Neon")
+  deck(add, 19, 9, 22, 12, 7, "Red Concrete", "Red Neon")
+  deck(add, 19, 15, 22, 18, 10, "Red Concrete", "Red Neon")
+  // ジャンプとダッシュ用の飛び石 (左奥から 1 つ目の足場へ)
+  add(1, 0, 3, 2, 0, 4, "Yellow Concrete")
+  add(1, 0, 1, 2, 1, 2, "Yellow Concrete")
+  add(5, 2, 1, 6, 2, 2, "Yellow Neon")
+  add(9, 3, 1, 10, 3, 2, "Yellow Neon")
+  add(13, 4, 1, 14, 4, 2, "Yellow Neon")
+  add(17, 4, 1, 18, 4, 2, "Yellow Neon")
+  add(17, 0, 20, 17, 0, 20, "Strong Jump Pad")
+  return ops
+}
+
+// --- ロビー (中央に Kit ショップ、左右に投票と練習部屋の案内役) ---
+// 到着地点の床。checkMap が建築済みかどうかの目印に使うので、マップの版を上げたら色も変える
+const SPAWN_BLOCK = "Lime Neon"
 
 function lobbyPlan() {
   const ops = []
@@ -2131,21 +2328,22 @@ function lobbyPlan() {
   for (const x of [-1, L]) for (const z of [-1, L]) add(x, 0, z, x, LOBBY_H, z, "White Concrete")
   for (const i of [7, 14]) { add(i, LOBBY_H, -1, i, LOBBY_H, L, "White Concrete"); add(-1, LOBBY_H, i, L, LOBBY_H, i, "White Concrete") }
   for (const x of [0, L - 1]) for (const z of [0, L - 1]) { add(x, 0, z, x, LOBBY_H - 1, z, "White Concrete"); add(x, 3, z, x, 3, z, "Cyan Neon") }
-  // 床: 縁取り、中央の広場、パネルへ続く道
+  // 床: 縁取り、中央の広場、左右の台へ続く道
   add(0, -1, 0, L - 1, -1, L - 1, "Cyan Neon")
   add(1, -1, 1, L - 2, -1, L - 2, "White Concrete")
+  add(3, -1, 10, 18, -1, 11, "Gray Concrete")
   add(6, -1, 5, 15, -1, 14, "Gray Concrete")
   add(7, -1, 6, 14, -1, 13, "Cyan Concrete")
   add(8, -1, 15, 13, -1, 17, SPAWN_BLOCK)
-  // NPC の台
+  // 案内役の台: 中央 = Kit、左右 = 投票と練習部屋
   add(9, 0, 9, 12, 0, 12, "Yellow Neon")
   add(10, 0, 10, 11, 0, 11, "Yellow Concrete")
-  // 投票パネル: 3x3 の光る床と、背中の色付きの壁
-  for (const p of PADS) {
-    add(p.x, -1, p.z, p.x + 2, -1, p.z + 2, p.block + " Neon")
-    const x = p.x < 10 ? 0 : L - 1
-    add(x, 0, p.z, x, 1, p.z + 2, p.block + " Neon")
-    add(x, 0, p.z + 1, x, 2, p.z + 1, "White Concrete")
+  for (const [x, c] of [[1, "Light Blue"], [17, "Lime"]]) {
+    add(x, 0, 9, x + 3, 0, 12, c + " Neon")
+    add(x + 1, 0, 10, x + 2, 0, 11, c + " Concrete")
+    const w = x < 10 ? 0 : L - 1
+    add(w, 0, 8, w, 4, 13, c + " Concrete")
+    add(w, 1, 9, w, 3, 12, c + " Neon")
   }
   // 待ち時間に登れる段と、アリーナを見渡せる台
   add(4, 0, 0, 5, 0, 1, "Lime Concrete")
@@ -2155,8 +2353,12 @@ function lobbyPlan() {
   add(14, 3, 0, 19, 3, 0, "Red Concrete")
   return ops
 }
-const NPC_POS = [11, 1, 11]
-const NPC_NAME = "ショップ / 投票 / 称号"
+// 案内役。右クリックで page のショップを開く (run があればそちら)
+const NPCS = [
+  { key: "kit", name: "Kitショップ", p: [11, 1, 11], prompt: "Kitと称号を見る", head: "trader_black", color: COL.gold, page: "kit" },
+  { key: "vote", name: "投票所", p: [3, 1, 11], prompt: "モードとステージに投票", head: "trader", color: COL.blue, page: "mode" },
+  { key: "practice", name: "練習部屋", p: [19, 1, 11], prompt: "練習部屋に入る", head: "trader_blue", color: COL.green, run: (s) => enterPractice(s) },
+]
 
 // ----------------------------------------------------------------------------
 // 12. 自動建築 (!buildmap)
@@ -2170,9 +2372,11 @@ function startBuild(s) {
   if (M) return say(s, "試合中は建築できません。!stop で終了してください", COL.red)
   build = {
     by: s.id, phase: "plan", at: 0, placed: 0, skipped: 0, done: 0, total: 0, jobs: [], waitSince: 0,
-    regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan()), ...STAGE_KEYS.map((k) => region(at(STAGES[k].at, 0, 0, 0), STAGES[k].size, STAGES[k].height, STAGES[k].plan()))],
+    regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan()), ...STAGE_KEYS.map((k) => region(at(STAGES[k].at, 0, 0, 0), STAGES[k].size, STAGES[k].height, STAGES[k].plan())),
+      region(at(ROOM.at, 0, 0, 0), ROOM.size, ROOM.height, practicePlan())],
   }
   lobbyEndsAt = 0
+  for (const o of trainees()) enterLobby(o)
   holdAt(s, lp(...LOBBY_SPAWN))
   sayAll("マップを建築しています。少し待ってください。", COL.gold)
 }
@@ -2276,7 +2480,7 @@ function finishBuild() {
   removeNpc()
   if (mapReady) for (const s of all()) enterLobby(s)
 }
-const mapKey = () => [MAP_VERSION].concat(...[CFG.arena, CFG.lobby, CFG.box, CFG.shaft].map((o) => Object.keys(o).map((k) => o[k]))).join(",")
+const mapKey = () => [MAP_VERSION].concat(...[CFG.arena, CFG.lobby, CFG.box, CFG.shaft, CFG.practice].map((o) => Object.keys(o).map((k) => o[k]))).join(",")
 
 // 建築済みかどうか。保存した印が無くても、ロビーの床があれば建築済みとみなす
 function checkMap() {
@@ -2296,6 +2500,7 @@ function mapLost() {
   call("setLobbyDbValue", "pta_map", "")
   for (const s of all()) {
     s.ready = false
+    quitPractice(s)
     if (!s.hold) continue
     release(s)
     teleport(s, s.joinPos)
@@ -2303,48 +2508,32 @@ function mapLost() {
   }
 }
 
-// --- NPC と投票の看板 ---
-const SIGN = "投票: "
+// --- 案内役 ---
+const OLD_NPC = /^(投票: |ショップ \/ 投票)/   // 前の版の NPC と看板
 function removeNpc() {
-  const a = lp(-1, -1, -1), b = lp(LOBBY + 1, LOBBY_H, LOBBY + 1)
-  for (const e of call("getEntitiesInRect", a, b) || []) {
+  const names = NPCS.map((k) => k.name)
+  for (const e of call("getEntitiesInRect", lp(-1, -1, -1), lp(LOBBY + 1, LOBBY_H, LOBBY + 1)) || []) {
     if (P[e]) continue
     const name = String(call("getEntityName", e))
-    if (name === NPC_NAME || name.indexOf(SIGN) === 0) call("deleteMeshEntity", e)
+    if (names.indexOf(name) >= 0 || OLD_NPC.test(name)) call("deleteMeshEntity", e)
   }
-  npcId = null
-  signs = {}
-}
-function lobbyEntity(type, opts, name, pos, prompt) {
-  const e = call("attemptCreateMeshEntity", type, opts, name)
-  if (!e) return null
-  call("setPosition", e, pos[0], pos[1], pos[2])
-  call("setTargetedPlayerSettingForEveryone", e, "canAttack", false, true)
-  call("setTargetedPlayerSettingForEveryone", e, "interactable", true, true)
-  call("setTargetedPlayerSettingForEveryone", e, "interactionPrompt", prompt, true)
-  return e
+  npcIds = {}
 }
 function ensureNpc() {
   if (!mapReady || build) return
-  const p = lp(...NPC_POS)
-  if (!call("isBlockInLoadedChunk", fl(p[0]), p[1], fl(p[2]))) return
-  if (!npcId) {
-    removeNpc()   // コードを読み込み直したときに残った古い NPC と看板を消す
-    npcId = lobbyEntity("Person", { size: 1, pose: "standing", textures: { head: "trader_black" } }, NPC_NAME, p, "Kit・投票・称号")
+  const o = lp(...NPCS[0].p)
+  if (!call("isBlockInLoadedChunk", fl(o[0]), o[1], fl(o[2]))) return
+  if (!Object.keys(npcIds).length) removeNpc()   // コードを読み込み直したときに残った古い NPC を消す
+  for (const k of NPCS) {
+    if (npcIds[k.key]) continue
+    const e = call("attemptCreateMeshEntity", "Person", { size: 1, pose: "standing", textures: { head: k.head } }, k.name)
+    if (!e) continue
+    npcIds[k.key] = e
+    const p = lp(...k.p)
+    call("setPosition", e, p[0], p[1], p[2])
+    const set = { canAttack: false, interactable: true, interactionPrompt: k.prompt, nameTagInfo: { content: [txt(k.name, k.color)], subtitle: [txt("右クリック", COL.gray)] } }
+    for (const n in set) call("setTargetedPlayerSettingForEveryone", e, n, set[n], true)
   }
-  for (const pad of PADS) {
-    if (signs[pad.id]) continue
-    const m = BALLOTS[pad.kind].list[pad.key]
-    signs[pad.id] = lobbyEntity("BloxdBlock", { blockName: m.icon, size: 0.8 }, SIGN + m.name, lp(pad.x + 1.5, 2.2, pad.z + 1.5), "投票する")
-    refreshSign(pad)
-  }
-}
-function refreshSign(pad) {
-  const e = signs[pad.id]
-  if (!e) return
-  const m = BALLOTS[pad.kind].list[pad.key]
-  const n = voteCount(pad.kind, pad.key)
-  call("setTargetedPlayerSettingForEveryone", e, "nameTagInfo", { content: [txt(m.name, m.color)], subtitle: [txt(n + "票", n ? COL.gold : COL.gray)] }, true)
 }
 
 // ----------------------------------------------------------------------------
@@ -2372,8 +2561,9 @@ function addPlayer(id) {
   call("configureShopCategoryForPlayer", id, "mode", { customTitle: "モード投票", sortPriority: 3 })
   call("configureShopCategoryForPlayer", id, "stage", { customTitle: "ステージ投票", sortPriority: 2 })
   call("configureShopCategoryForPlayer", id, "title", { customTitle: "称号", sortPriority: 1 })
+  call("configureShopCategoryForPlayer", id, "practice", { customTitle: "練習部屋", sortPriority: 0 })
   enterLobby(s)
-  if (mapReady) say(s, "PARKOUR TAG ARENA へようこそ。床のパネルに乗ると投票、中央のNPCでKitと称号を選べます。", COL.gold)
+  if (mapReady) say(s, "PARKOUR TAG ARENA へようこそ。アイテムかNPCを右クリックすると、Kit・投票・称号・練習部屋を使えます。", COL.gold)
   else if (isAdmin(s)) say(s, "マップが未建築です。!buildmap を実行してください。", COL.gold)
 }
 function removePlayer(id) {
@@ -2417,7 +2607,7 @@ tick = () => {
     if (build) guard("build", build.phase === "plan" ? planStep : placeStep)
     if (temps.length) guard("temps", tickTemps)
     if (M) guard("match", matchTick)
-    if (mapReady && !build && tickN % 3 === 0) guard("pads", tickPads)
+    guard("practice", tickPractice)
     if (now() >= nextSecAt) { nextSecAt = now() + 1000; everySecond() } else {
       for (const s of all()) if (s.hudDirty || (s.flashUntil && s.flashUntil < now())) {
         if (s.flashUntil < now()) s.flashUntil = 0
@@ -2455,18 +2645,20 @@ onRespawnRequest = () => (mapReady ? lp(...LOBBY_SPAWN) : undefined)
 function rightClick(id, target) {
   const s = P[id]
   if (!s) return
-  if (s.inMatch) return useAbility(s, call("getSelectedInventorySlotI", id) === 1 ? "sub" : "main")
+  const slot = call("getSelectedInventorySlotI", id)
+  if (s.practice && slot === 2) return openShop(s, "practice")
+  if (s.practice && slot === 3) return enterLobby(s)
+  if (s.inMatch || s.practice) return useAbility(s, slot === 1 ? "sub" : "main")
   if (!mapReady) return
-  if (target && target === npcId) return openShop(s, "kit")
-  const pad = target && PADS.filter((p) => signs[p.id] === target)[0]
-  if (pad) return vote(s, pad.kind, pad.key)
-  const page = ["kit", "mode", "title"][call("getSelectedInventorySlotI", id)]
-  if (page) openShop(s, page)
+  const k = (target && NPCS.filter((n) => npcIds[n.key] === target)[0]) || LOBBY_ITEMS[slot]
+  if (!k) return
+  if (k.run) k.run(s)
+  else openShop(s, k.page)
 }
 onPlayerAltAction = (id, x, y, z, block, target) => { guard("alt", () => rightClick(id, target)) }
 onPlayerClick = (id, wasAlt, x, y, z, block, target) => { if (wasAlt) guard("click", () => rightClick(id, target)) }
 onPlayerPressedButton = (id, button) => {
-  guard("button", () => { if (P[id] && P[id].inMatch && (button === "main" || button === "sub")) useAbility(P[id], button) })
+  guard("button", () => { if (playing(P[id]) && (button === "main" || button === "sub")) useAbility(P[id], button) })
 }
 onPlayerJump = (id) => {
   guard("jump", () => { const s = P[id]; if (playing(s) && s.mKit === "ninja" && s.role !== "frozen" && !s.hold) ninjaJump(s) })
@@ -2486,6 +2678,7 @@ onPlayerBoughtShopItem = (id, category, item) => {
     if (category === "kit") chooseKit(s, item)
     if (BALLOTS[category]) vote(s, category, item)
     if (category === "title") chooseTitle(s, item)
+    if (category === "practice" && KITS[item]) enterPractice(s, item)
   })
 }
 
@@ -2498,8 +2691,8 @@ onPlayerDropItem = (id) => {
   if (mapReady) return "preventDrop"
 }
 onEntityDeleted = (id) => {
-  if (id === npcId) npcId = null
-  for (const k in signs) if (signs[k] === id) delete signs[k]
+  for (const k in npcIds) if (npcIds[k] === id) delete npcIds[k]
+  dummies = dummies.filter((d) => d.id !== id)
 }
 doPeriodicSave = () => { for (const s of all()) savePlayer(s) }
 onClose = () => { for (const s of all()) savePlayer(s) }
@@ -2513,7 +2706,7 @@ const findKit = (w) => KIT_KEYS.filter((k) => k === w || KITS[k].name === w)[0]
 
 const COMMANDS = {
   help(s) {
-    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !stats  記録   !afk  休憩の切り替え", COL.gray)
+    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  休憩の切り替え", COL.gray)
     say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + MODES[k].name).join("  "), COL.gray)
     say(s, "ステージ: " + STAGE_KEYS.map((k, i) => (i + 1) + "=" + STAGES[k].name).join("  "), COL.gray)
     if (isAdmin(s)) say(s, "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug", COL.gold)
@@ -2538,6 +2731,12 @@ const COMMANDS = {
     const key = findKit(a[0])
     if (!key) say(s, "Kit: " + KIT_KEYS.map((k) => k + "=" + KITS[k].name).join("  "), COL.gray)
     else chooseKit(s, key)
+  },
+  practice(s, a) {
+    if (s.practice && !a[0]) return enterLobby(s)
+    const key = findKit(a[0])
+    if (a[0] && !key) return COMMANDS.kit(s, [])
+    enterPractice(s, key)
   },
   stats(s) { say(s, "コイン " + s.coins + "   勝利 " + s.wins + "   タッチ " + s.tags + "   最高 " + s.st.bestStreak + "連勝   Kit " + s.kits.length + "/" + KIT_KEYS.length + "   称号 " + s.titles.length + "/" + TITLES.length, COL.gold) },
   afk(s) {
