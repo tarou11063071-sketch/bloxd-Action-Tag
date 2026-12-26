@@ -69,6 +69,14 @@ test("絵文字・名前の一覧", () => {
   assert.ok(!/\p{Extended_Pictographic}/u.test(require("fs").readFileSync(__dirname + "/../README.md", "utf8")), "README に絵文字")
 })
 
+test("貼り付け用の world-code.js が最新で、長すぎない", () => {
+  const read = (n) => require("fs").readFileSync(__dirname + "/../" + n, "utf8")
+  const out = read("world-code.js")
+  const hash = require("crypto").createHash("sha256").update(read("index.js")).digest("hex").slice(0, 12)
+  assert.ok(out.includes("(" + hash + ")"), "index.js を変えたら node build.js を実行する")
+  assert.ok(out.length < 90000, "長すぎる " + out.length)   // 約 95900 文字で切れた例がある
+})
+
 test("建築: 完成・上限・ロビー到着", () => {
   world()
   assert.ok(built.placed > 5000)

@@ -1,10 +1,10 @@
 # PARKOUR TAG ARENA (パルクール鬼ごっこ)
 
-Bloxd.io の World Code で動く、アクション特化の鬼ごっこ。`index.js` 1 ファイルで完結する。
+Bloxd.io の World Code で動く、アクション特化の鬼ごっこ。貼り付けるのは `world-code.js` 1 ファイルだけ。`index.js` はその元になる、読みやすい版。
 
 ## 始め方
 
-1. `index.js` の中身をすべて World Code に貼り付ける。
+1. World Code の中身を空にしてから、`world-code.js` の中身をすべて貼り付ける。最後の行が「ここが最後の行」になっていれば、切れずに貼れている。
 2. ワールドの所有者 (または `CFG.admins` に入れた人) がゲーム内で `!buildmap` を実行する。
 3. 完成すると全員がロビーへ移動する。2 人以上そろうと 20 秒後に試合が始まる。
 
@@ -49,7 +49,7 @@ Bloxd.io の World Code で動く、アクション特化の鬼ごっこ。`inde
 | `!debug` | 管理者 | 状態と直近のエラーを表示する |
 | `!shop` `!vote <モード>` `!stage <ステージ>` `!kit <Kit>` `!title <称号>` `!practice [Kit]` `!stats` `!afk` `!help` | 全員 | ショップ、モードとステージの投票、装備、称号、練習部屋の出入り、記録、休憩の切り替え、一覧 |
 
-## 設定 (`index.js` の先頭の `CFG`)
+## 設定 (先頭の `CFG`。`world-code.js` でもそのまま直せる)
 
 | 項目 | 内容 |
 |---|---|
@@ -78,6 +78,18 @@ Bloxd.io の World Code で動く、アクション特化の鬼ごっこ。`inde
 - スパイダーはフックで飛んでいる途中にもう一度押すと、糸を切って上へ跳ねる。
 - ニンジャは空中の壁際でジャンプすると壁キックになる。
 
+## 直したとき
+
+`index.js` を変えたら、貼り付け用の `world-code.js` を作り直す。
+
+```bash
+npm install --no-save terser
+```
+
+```bash
+node build.js
+```
+
 ## テスト
 
 ```bash
@@ -86,6 +98,10 @@ node -c index.js
 
 ```bash
 node test/run.js
+```
+
+```bash
+FILE=world-code.js node test/run.js
 ```
 
 `test/sim.js` は Bloxd の API を真似た環境で、公式の名前一覧 (`test/bloxd-names.json`) に無い API、ブロック、アイテム、音を使うと失敗する。移動の計算は簡易版なので、実機での飛距離や速さとは差が出ることがある。
