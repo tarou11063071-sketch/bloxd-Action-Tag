@@ -1,0 +1,2046 @@
+// ============================================================================
+// PARKOUR TAG ARENA (パルクール鬼ごっこ)  -  Bloxd.io World Code
+//   このファイル全体を World Code に貼り付け、ゲーム内で !buildmap を実行すると遊べる。
+//   座標や時間を変えるときは、すぐ下の CFG だけを編集する。
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// 1. 設定
+// ----------------------------------------------------------------------------
+const CFG = {
+  // --- 管理者 ---
+  admins: [],            // 管理者のプレイヤー名 または dbId。例: ["PlayerName"]
+  ownerIsAdmin: true,    // ワールドの所有者を自動で管理者にする
+
+  // --- 主要座標 (変更したら !buildmap をもう一度実行する) ---
+  arena: { x: 0, y: 120, z: 0 },      // アリーナ内側の最小の角。y は「床の上に立つ高さ」
+  lobby: { dx: 42, dy: 10, dz: 11 },  // ロビー内側の最小の角 (arena からのずれ。dy は床の上に立つ高さ)
+
+  // --- 進行 ---
+  minPlayers: 2,
+  lobbySec: 20,
+  introSec: 4,           // ルール名 → 3 → 2 → 1 → START!
+  resultSec: 6,
+  twoOniFrom: 6,         // この人数以上なら鬼が 2 人 (増え鬼・氷鬼)
+  modeSec: { infection: 120, hot_potato: 0, freeze_tag: 120, crown_tag: 120 },
+  bombSec: 20,
+  passLockMs: 1000,      // 爆弾・王冠のやり返し防止
+
+  // --- タッチ判定 ---
+  touchDist: 1.25,       // 近距離判定 (水平)
+  touchHeight: 1.9,      // 近距離判定 (高さの差)
+
+  // --- コイン ---
+  coin: { survive: 5, surviveSec: 10, touch: 10, win: 40, join: 10, crown: 3, crownSec: 5 },
+  samePairMs: 8000,      // 同じ相手からの報酬は 8 秒に 1 回 (2 人での稼ぎ防止)
+
+  // --- 移動 ---
+  oniSpeedLevel: 1,      // 鬼・爆弾持ちに常時付ける Speed 効果の強さ
+  wallKicks: 4,          // ニンジャが着地せずに、ジャンプで続けられる壁キックの回数
+  gravity: 20,           // 打ち上げ計算用の重力 (Bloxd の標準値)
+
+  // --- 建築 ---
+  buildPerTick: 600,     // 1 tick に置くブロックの上限
+  scanPerTick: 3000,     // 1 tick に調べるマスの上限
+  chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
+}
+
+// アリーナの内部構造はこの大きさに合わせて設計してある (変更不可)
+const SIZE = 40
+const HEIGHT = 22
+const LOBBY = 18
+const LOBBY_H = 6
+const MAP_VERSION = 1
+
+const COL = {
+  white: "#ffffff", gray: "#aab4c2", gold: "#ffd34d", red: "#ff4d4d", orange: "#ff9a3d",
+  blue: "#4dc3ff", ice: "#a8ecff", green: "#6dff8f", purple: "#c98bff", dark: "#7d8896",
+}
+
+// ----------------------------------------------------------------------------
+// 2. モードと役割
+// ----------------------------------------------------------------------------
+const MODES = {
+  infection: {
+    name: "増え鬼", color: COL.red, icon: "Red Concrete",
+    text: "タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",
+    start(list) { startOni(list) },
+    touch(a, b) {
+      if (a.role !== "oni" || b.role !== "runner") return
+      credit(a, b, "タッチ成功!", COL.red)
+      setRole(b, "oni")
+      b.noTouchUntil = now() + 700
+      big(b, "鬼になった!", COL.red, 48)
+      shake(b, 0.5, 300)
+      hitFx(b.pos, "redFirecrackerLarge", "horrorAccent1", 0.8, 1.2)
+      tellOthers([a, b], b.name + " が鬼になった", COL.red)
+      if (!withRole("runner").length) this.oniWin()
+    },
+    timeUp() { endMatch(withRole("runner"), "逃走者の勝利!", COL.blue) },
+    oniWin() { endMatch(withRole("oni").filter((s) => s.firstOni || s.mTags > 0), "鬼の勝利!", COL.red) },
+    left() {
+      if (!withRole("runner").length) return this.oniWin()
+      if (!withRole("oni").length) newOni(withRole("runner"))
+    },
+  },
+
+  hot_potato: {
+    name: "爆弾鬼ごっこ", color: COL.orange, icon: "Moonstone Explosive",
+    text: "爆弾を押し付け合う。20秒で爆発して脱落。最後の1人が勝ち。",
+    start(list) {
+      for (const s of list) setRole(s, "alive")
+      if (!M.solo) giveBomb(pick(list))
+    },
+    begin() { M.roundEndsAt = now() + CFG.bombSec * 1000 },
+    touch(a, b) {
+      if (a.role !== "bomb" || b.role !== "alive" || now() < M.passLockUntil) return
+      M.passLockUntil = now() + CFG.passLockMs
+      credit(a, b, "爆弾を渡した!", COL.orange)
+      setRole(a, "alive")
+      boost(a, 1.25, 1000)
+      giveBomb(b)
+      big(b, "爆弾を渡された!", COL.orange, 48)
+      shake(b, 0.5, 300)
+      hitFx(b.pos, "orangeFirecrackerSmall", "zapAccent1", 0.8, 1)
+      tellOthers([a, b], b.name + " が爆弾持ち!", COL.orange)
+    },
+    everyTick() { if (now() >= M.roundEndsAt) explode() },
+    left(gone) {
+      const rest = withRole("alive").concat(withRole("bomb"))
+      if (rest.length <= 1) return endMatch(rest, (rest[0] ? rest[0].name : "") + " の勝利!", COL.orange)
+      if (gone.role === "bomb") nextBomb(rest)
+    },
+  },
+
+  freeze_tag: {
+    name: "氷鬼", color: COL.ice, icon: "Ice",
+    text: "タッチされたら氷漬け。味方のタッチで復活。全員凍れば鬼の勝ち。",
+    start(list) { startOni(list) },
+    touch(a, b, via) {
+      if (a.role === "oni" && b.role === "runner") {
+        credit(a, b, "氷漬けにした!", COL.ice)
+        freeze(b)
+        big(b, "氷漬け!", COL.ice, 48)
+        hitFx(b.pos, "lightBlueFirecrackerLarge", "glass", 0.9, 0.9)
+        tellOthers([a, b], b.name + " が氷漬け", COL.ice)
+        if (!withRole("runner").length) this.oniWin()
+      } else if (a.role === "runner" && b.role === "frozen") {
+        if (via === "near" && now() < b.frozenAt + 600) return   // 凍った瞬間に隣の味方が即救出するのを防ぐ
+        unfreeze(b)
+        b.safeUntil = now() + 1000
+        pay(a, CFG.coin.touch, b, "rescue")
+        big(a, "救出成功!", COL.green, 40)
+        big(b, "復活!", COL.green, 48)
+        hitFx(b.pos, "limeFirecrackerLarge", "levelup", 0.8, 1.2)
+        tellOthers([a, b], a.name + " が " + b.name + " を救出", COL.green)
+      }
+    },
+    timeUp() { endMatch(withRole("runner").concat(withRole("frozen")), "逃走者の勝利!", COL.blue) },
+    oniWin() { endMatch(withRole("oni"), "鬼の勝利!", COL.red) },
+    left() {
+      if (!withRole("oni").length) {
+        const free = withRole("runner")
+        newOni(free.length ? free : withRole("frozen"))
+      }
+      if (!withRole("runner").length) this.oniWin()
+    },
+  },
+
+  crown_tag: {
+    name: "王冠争奪戦", color: COL.gold, icon: "Block of Gold",
+    text: "王冠を持つと1秒で1ポイント。タッチで奪い取れ。最多得点が勝ち。",
+    start(list) {
+      for (const s of list) setRole(s, "chaser")
+      setRole(pick(list), "crown")
+    },
+    touch(a, b) {
+      if (a.role !== "chaser" || b.role !== "crown" || now() < M.passLockUntil) return
+      M.passLockUntil = now() + CFG.passLockMs
+      credit(a, b, "王冠を奪った!", COL.gold)
+      setRole(b, "chaser")
+      setRole(a, "crown")
+      a.crownSec = 0
+      boost(a, 1.3, 1500)
+      big(b, "王冠を奪われた!", COL.red, 48)
+      hitFx(a.pos, "yellowFirecrackerLarge", "trumpetFlare", 0.7, 1.2)
+      tellOthers([a, b], a.name + " が王冠を奪った", COL.gold)
+    },
+    everySec() {
+      for (const s of withRole("crown")) {
+        s.points++
+        s.crownSec++
+        s.hudDirty = true
+        if (!M.solo && s.crownSec % CFG.coin.crownSec === 0) addCoins(s, CFG.coin.crown)
+        sound(s, "exp_collect", 0.35, 1.2)
+      }
+    },
+    timeUp() {
+      const all = players()
+      const top = Math.max(...all.map((s) => s.points))
+      const win = all.filter((s) => s.points === top)
+      endMatch(win, win.map((s) => s.name).join(", ").slice(0, 60) + " の勝利!  " + top + "pt", COL.gold)
+    },
+    left() {
+      if (withRole("crown").length) return
+      const s = pick(players())
+      setRole(s, "crown")
+      big(s, "王冠はあなたのもの!", COL.gold, 40)
+    },
+  },
+}
+const MODE_KEYS = Object.keys(MODES)
+
+// hat = 頭の上の目印 [ブロック, 大きさ]
+const ROLES = {
+  lobby: { label: "待機中", color: COL.gray, tag: "" },
+  afk: { label: "休憩中", color: COL.dark, tag: "[休憩中] " },
+  oni: { label: "鬼", color: COL.red, tag: "[鬼] ", tint: "#ff3b3b", hat: ["Red Neon", 0.35], goal: "逃走者にタッチしろ!" },
+  runner: { label: "逃走者", color: COL.blue, tag: "", goal: "鬼から逃げろ!" },
+  frozen: { label: "氷漬け", color: COL.ice, tag: "[氷漬け] ", tint: "#7fdfff", goal: "" },
+  bomb: { label: "爆弾持ち (鬼)", color: COL.orange, tag: "[爆弾] ", tint: "#ff8a1f", hat: ["Moonstone Explosive", 0.6], goal: "タッチして爆弾を渡せ!" },
+  alive: { label: "逃走者", color: COL.blue, tag: "", goal: "爆弾持ちから逃げろ!" },
+  crown: { label: "王冠", color: COL.gold, tag: "[王冠] ", tint: "#ffd34d", hat: ["Block of Gold", 0.45], goal: "王冠を守り抜け!" },
+  chaser: { label: "挑戦者", color: COL.white, tag: "", goal: "王冠を奪い取れ!" },
+  spec: { label: "観戦", color: COL.dark, tag: "" },
+}
+const FAST_ROLES = { oni: true, bomb: true }
+const SURVIVE_ROLES = { runner: true, alive: true }
+
+// ----------------------------------------------------------------------------
+// 3. Kit (cd はクールタイムのミリ秒。use は成功なら true、失敗なら短い理由を返す)
+// ----------------------------------------------------------------------------
+const KITS = {
+  spider: {
+    name: "スパイダー", price: 0, color: COL.red, icon: "Copper Wire", passive: "落下ダメージ無効", noFall: true,
+    main: { name: "スパイダー・フック", item: "Copper Wire", cd: 3500, text: "見ている壁へ一気に飛ぶ (22ブロック)", use: useHook },
+    sub: { name: "ウェブ・トラップ", item: "Cotton", cd: 14000, text: "周囲6ブロックの敵を2.5秒 強スロー", use: useWeb },
+  },
+  runner: {
+    name: "ランナー", price: 0, color: COL.green, icon: "Raw Voltite", passive: "移動が少し速い", speed: 1.06,
+    main: { name: "エアダッシュ", item: "Raw Voltite", cd: 3000, text: "空中でも前へ高速突進", use: useDash },
+    sub: { name: "オーバードライブ", item: "Voltite Cell", cd: 15000, text: "4秒間 大幅に加速", use: useOverdrive },
+  },
+  jumper: {
+    name: "ジャンパー", price: 150, color: COL.green, icon: "Serpentite", passive: "2段ジャンプ + 落下ダメージ無効", noFall: true, airJump: 1,
+    main: { name: "ホップブースト", item: "Serpentite", cd: 3500, text: "前へ軽く跳ねる", use: useHop },
+    sub: { name: "スーパージャンプ", item: "Serpentite Fragment", cd: 10000, text: "特大ジャンプ", use: useSuperJump },
+  },
+  ninja: {
+    name: "ニンジャ", price: 200, color: COL.purple, icon: "Iron Fragment", passive: "少し速い + 壁際でジャンプすると壁キック", speed: 1.05,
+    main: { name: "壁キック / シャドウステップ", item: "Iron Fragment", cd: 2500, text: "壁際は壁キック、平地は高速ステップ", use: useStep },
+    sub: { name: "煙玉", item: "Coal", cd: 14000, text: "3秒間 透明 + 加速", use: useSmoke },
+  },
+  teleporter: {
+    name: "テレポーター", price: 250, color: COL.purple, icon: "Moonstone", passive: "なし",
+    main: { name: "ショート・ブリンク", item: "Moonstone", cd: 4000, text: "5ブロック先へ瞬間移動", use: useBlink },
+    sub: { name: "スワップ", item: "Teleport Heart", cd: 15000, text: "見ている相手と位置を交換 (18ブロック)", use: useSwap },
+  },
+  chrono: {
+    name: "クロノ", price: 300, color: COL.gold, icon: "Gold Clock", passive: "なし",
+    main: { name: "タイムリワインド", item: "Wood Clock", cd: 6000, text: "3秒前の自分の位置へ戻る", use: useRewind },
+    sub: { name: "タイムストップ領域", item: "Gold Clock", cd: 15000, text: "周囲7ブロックの敵を2秒 スロー", use: useTimeStop },
+  },
+  blaster: {
+    name: "ブラスター", price: 250, color: COL.orange, icon: "Magmasteel", passive: "なし",
+    main: { name: "ロケット・ジャンプ", item: "Magmasteel Fragment", cd: 4000, text: "爆風で視線と逆の上空へ飛ぶ", use: useRocket },
+    sub: { name: "衝撃波", item: "Magmasteel", cd: 12000, text: "周囲6ブロックの相手を吹き飛ばす", use: useShockwave },
+  },
+  engineer: {
+    name: "エンジニア", price: 200, color: COL.blue, icon: "Machine Parts", passive: "なし",
+    main: { name: "バウンスパッド", item: "Machine Parts", cd: 4000, text: "足元に5秒残るジャンプ台", use: usePad },
+    sub: { name: "スピードゲート", item: "Motor", cd: 12000, text: "踏むと3秒加速する床を6秒設置", use: useGate },
+  },
+}
+const KIT_KEYS = Object.keys(KITS)
+const FREE_KITS = KIT_KEYS.filter((k) => KITS[k].price === 0)
+
+// ----------------------------------------------------------------------------
+// 4. 状態と小道具
+// ----------------------------------------------------------------------------
+const P = {}            // プレイヤーID -> 状態
+let M = null            // 進行中の試合 (null = ロビー)
+let matchSeq = 0
+let tickN = 0
+let nextSecAt = 0
+let lobbyEndsAt = 0     // 0 = カウントダウンしていない
+let votes = {}          // プレイヤーID -> モード
+let tasks = []          // 予約した処理
+let temps = []          // 一時設置したブロック
+let build = null        // 建築の進行状況
+let mapReady = null     // null = 未確認
+let npcId = null
+const errs = []
+let errCount = 0
+
+// 現在時刻 (ミリ秒)。1 tick に 1 回だけ取得して使い回す
+let clock = 0
+function now() { return clock || api.now() }
+
+function noteErr(where, e) {
+  errCount++
+  errs.push(where + ": " + String((e && e.message) || e).slice(0, 160))
+  if (errs.length > 12) errs.shift()
+}
+// API を安全に呼ぶ。演出が 1 つ失敗しても試合の進行は止めない
+function call(name, ...args) {
+  try { return api[name](...args) } catch (e) { noteErr(name, e); return undefined }
+}
+function guard(where, fn, fallback) {
+  try { return fn() } catch (e) { noteErr(where, e); return fallback }
+}
+// ms 後に実行する。inMatch なら、その試合が終わった時点で取り消す
+function later(ms, fn, inMatch) {
+  tasks.push({ at: now() + ms, fn, match: inMatch && M ? M.id : 0 })
+}
+// later のプレイヤー版。退出していたら何もしない
+function laterFor(s, ms, fn) {
+  later(ms, () => { if (P[s.id] === s) fn() }, true)
+}
+function runTasks() {
+  if (!tasks.length) return
+  const t = now()
+  const due = tasks.filter((k) => k.at <= t)
+  if (!due.length) return
+  tasks = tasks.filter((k) => k.at > t)
+  for (const k of due) {
+    if (k.match && (!M || M.id !== k.match)) continue
+    guard("task", k.fn)
+  }
+}
+
+const fl = Math.floor
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+const pick = (list) => list[fl(Math.random() * list.length)]
+function shuffle(list) {
+  const a = list.slice()
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = fl(Math.random() * (i + 1))
+    const t = a[i]; a[i] = a[j]; a[j] = t
+  }
+  return a
+}
+const dist3 = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+const mmss = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  return fl(s / 60) + ":" + String(s % 60).padStart(2, "0")
+}
+const all = () => Object.keys(P).map((id) => P[id])
+// 試合の参加者 (脱落して観戦中の人は含まない)
+const players = () => (M ? M.ids.map((id) => P[id]).filter((s) => s && s.role !== "spec") : [])
+const joined = () => (M ? M.ids.map((id) => P[id]).filter(Boolean) : [])
+const withRole = (role) => joined().filter((s) => s.role === role)
+const playing = (s) => !!(M && M.phase === "play" && s && s.inMatch && s.role !== "spec")
+
+// --- 文字 ---
+function txt(str, color, size, bold) {
+  const style = { color: color || COL.white }
+  if (size) style.fontSize = size + "px"
+  if (bold) style.fontWeight = "bold"
+  return { str: String(str), style }
+}
+const say = (s, str, color) => call("sendMessage", s.id, [txt(str, color)])
+const sayAll = (str, color) => { for (const s of all()) say(s, str, color) }
+const big = (s, str, color, size, life) => call("sendFlyingMiddleMessage", s.id, [txt(str, color, size || 40, true)], 100, life || 1300)
+const small = (s, str, color) => call("sendFlyingMiddleMessage", s.id, [txt(str, color || COL.white, 24, true)], 60, 900)
+function tellOthers(except, str, color) {
+  for (const s of joined()) if (except.indexOf(s) < 0) small(s, str, color)
+}
+
+// --- 音と演出 ---
+const sound = (s, name, vol, rate) => call("playSound", s.id, name, vol, rate)
+const soundAt = (pos, name, vol, rate, far) => call("broadcastSound", name, vol, rate, { playerIdOrPos: pos, maxHearDist: far || 30, refDistance: 6 })
+const soundMatch = (name, vol, rate) => { for (const s of joined()) sound(s, name, vol, rate) }
+const shake = (s, power, ms) => call("shakePlayerCamera", s.id, power, ms)
+function preset(id, pos, r) {
+  const k = r || 0.6
+  call("playParticleEffect", { presetId: id, pos1: [pos[0] - k, pos[1], pos[2] - k], pos2: [pos[0] + k, pos[1] + k * 2, pos[2] + k] })
+}
+function burst(pos, tex, n, color, o) {
+  o = o || {}
+  const r = o.r || 0.3
+  const pw = o.power || 3
+  const c = color.concat([1])
+  call("playParticleEffect", {
+    dir1: o.dir1 || [-1, -0.2, -1], dir2: o.dir2 || [1, 1, 1],
+    pos1: [pos[0] - r, pos[1], pos[2] - r], pos2: [pos[0] + r, pos[1] + (o.h || r), pos[2] + r],
+    texture: tex, minLifeTime: 0.2, maxLifeTime: o.life || 0.6, minEmitPower: pw * 0.5, maxEmitPower: pw,
+    minSize: (o.size || 0.3) * 0.6, maxSize: o.size || 0.3, manualEmitCount: n, gravity: [0, o.g || 0, 0],
+    colorGradients: [{ timeFraction: 0, minColor: c, maxColor: c }],
+    velocityGradients: [{ timeFraction: 0, factor: 1, factor2: 1 }], blendMode: 1,
+  })
+}
+function hitFx(pos, presetId, snd, vol, rate) {
+  preset(presetId, [pos[0], pos[1] + 0.8, pos[2]])
+  soundAt(pos, snd, vol, rate, 40)
+}
+
+// --- 地形 ---
+const solid = (x, y, z) => call("getBlockSolidity", fl(x), fl(y), fl(z)) !== false
+// 体 (幅 0.6, 高さ 1.8) がブロックに埋まらない場所か
+function bodyFree(p) {
+  for (const dx of [-0.3, 0.3]) for (const dz of [-0.3, 0.3]) for (const dy of [0.01, 0.95, 1.81]) {
+    if (solid(p[0] + dx, p[1] + dy, p[2] + dz)) return false
+  }
+  return true
+}
+function inArena(p, m) {
+  const a = CFG.arena
+  return p[0] >= a.x + m && p[0] <= a.x + SIZE - m && p[2] >= a.z + m && p[2] <= a.z + SIZE - m && p[1] >= a.y - 0.6 + Math.min(m, 0) && p[1] <= a.y + HEIGHT - 1.8 - Math.min(m, 0)
+}
+// 視線の先で最初に当たる固体ブロックを探す
+function rayBlock(o, d, max) {
+  let x = fl(o[0]), y = fl(o[1]), z = fl(o[2])
+  const step = d.map((v) => (v > 0 ? 1 : -1))
+  const inv = d.map((v) => (Math.abs(v) < 1e-6 ? Infinity : Math.abs(1 / v)))
+  const next = [0, 1, 2].map((i) => (inv[i] === Infinity ? Infinity : (d[i] > 0 ? fl(o[i]) + 1 - o[i] : o[i] - fl(o[i])) * inv[i]))
+  let t = 0
+  let face = [0, 0, 0]
+  for (let i = 0; i < 80; i++) {
+    const k = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2
+    t = next[k]
+    if (t > max) return null
+    next[k] += inv[k]
+    if (k === 0) x += step[0]; else if (k === 1) y += step[1]; else z += step[2]
+    face = [0, 0, 0]
+    face[k] = -step[k]
+    if (solid(x, y, z)) return { x, y, z, face, dist: t, pos: [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t] }
+  }
+  return null
+}
+function look(s) {
+  const f = call("getPlayerFacingInfo", s.id)
+  const d = f && f.dir
+  if (!d) return [0, 0, 1]
+  const n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) || 1
+  return [d[0] / n, d[1] / n, d[2] / n]
+}
+function flat(d) {
+  const n = Math.sqrt(d[0] * d[0] + d[2] * d[2])
+  return n < 0.01 ? [0, 0, 0] : [d[0] / n, 0, d[2] / n]
+}
+
+// ----------------------------------------------------------------------------
+// 5. プレイヤーの状態と保存
+// ----------------------------------------------------------------------------
+const DB = { coins: "pta_coins", wins: "pta_wins", tags: "pta_tags", kits: "pta_kits", kit: "pta_kit" }
+
+function newPlayer(id) {
+  return {
+    id, name: String(call("getEntityName", id) || "Player"), dbId: call("getPlayerDbId", id) || "",
+    coins: 0, wins: 0, tags: 0, kits: FREE_KITS.slice(), kit: "spider",
+    saved: {}, canSave: false,
+    afk: false, inMatch: false, role: "lobby", pos: call("getPosition", id) || [0, 0, 0],
+    opts: {}, look: {}, move: {}, hold: null, hudText: "", hudDirty: true, board: "", flash: "", flashUntil: 0,
+    lastAlt: 0, cdMsgAt: 0, creative: false, bouncedAt: 0, flingId: 0,
+    ready: false, arrow: false, shopAt: 0, ...freshMatchState("spider"),
+  }
+}
+// 試合ごとに初期化する値
+function freshMatchState(kit) {
+  return {
+    mKit: kit, cd: { main: 0, sub: 0 }, cooling: { main: false, sub: false },
+    boostUntil: 0, boostMul: 1, slowUntil: 0, slowMul: 1, invisUntil: 0, glideUntil: 0,
+    noTouchUntil: 0, safeUntil: 0, frozenAt: 0, anchor: null,
+    mTags: 0, points: 0, crownSec: 0, survive: 0, firstOni: false, paid: {},
+    hist: [], airTicks: 0, wall: null, airUsed: 0, kickAt: 0, lookDir: [0, 0, 1],
+  }
+}
+
+function loadPlayer(s) {
+  try {
+    const num = (v) => { const n = Math.floor(Number(v)); return n > 0 ? n : 0 }
+    s.coins = num(api.getPlayerDbValue(s.id, DB.coins))
+    s.wins = num(api.getPlayerDbValue(s.id, DB.wins))
+    s.tags = num(api.getPlayerDbValue(s.id, DB.tags))
+    const own = String(api.getPlayerDbValue(s.id, DB.kits) || "").split(",")
+    s.kits = KIT_KEYS.filter((k) => KITS[k].price === 0 || own.indexOf(k) >= 0)
+    const kit = api.getPlayerDbValue(s.id, DB.kit)
+    s.kit = s.kits.indexOf(kit) >= 0 ? kit : "spider"
+    s.canSave = true
+    s.saved = saveData(s)
+  } catch (e) {
+    noteErr("load", e)   // 読めなかった記録を 0 で上書きしないよう、保存も止める
+    say(s, "記録を読み込めませんでした。入り直すと直ることがあります。", COL.red)
+  }
+}
+const saveData = (s) => ({ coins: s.coins, wins: s.wins, tags: s.tags, kits: s.kits.join(","), kit: s.kit })
+function savePlayer(s) {
+  if (!s.canSave) return
+  const d = saveData(s)
+  for (const k in d) {
+    if (d[k] === s.saved[k]) continue
+    try { api.setPlayerDbValue(s.id, DB[k], d[k]); s.saved[k] = d[k] } catch (e) { noteErr("save " + k, e) }
+  }
+}
+
+function addCoins(s, n) {
+  s.coins = Math.max(0, s.coins + n)
+  showCoins(s, n)
+  if (!s.inMatch) refreshKitShop(s)
+}
+function showCoins(s, n) {
+  s.flash = (n >= 0 ? "+" : "") + n
+  s.flashUntil = now() + 1500
+  s.hudDirty = true
+  call("setCurrencyAmount", s.id, "coins", s.coins)
+  if (n > 0) {
+    sound(s, "coinsDrop", 0.5, 1 + Math.random() * 0.3)
+    small(s, "+" + n + " コイン", COL.gold)
+  }
+}
+// 同じ相手からの報酬は samePairMs に 1 回だけ
+function pay(s, n, from, kind) {
+  if (M.solo) return
+  const key = kind + from.id
+  if (s.paid[key] && now() - s.paid[key] < CFG.samePairMs) return
+  s.paid[key] = now()
+  addCoins(s, n)
+}
+function credit(a, b, str, color) {
+  a.mTags++
+  a.tags++
+  big(a, a.mTags > 1 ? str + " x" + a.mTags : str, color, 40)
+  sound(a, "exp_levelup", 0.7, 1 + Math.min(a.mTags, 8) * 0.06)
+  pay(a, CFG.coin.touch, b, "touch")
+}
+
+function isAdmin(s) {
+  if (CFG.admins.indexOf(s.name) >= 0 || (s.dbId && CFG.admins.indexOf(s.dbId) >= 0)) return true
+  return !!(CFG.ownerIsAdmin && s.dbId && guard("owner", () => api.ownerDbId === s.dbId, false))
+}
+
+// ----------------------------------------------------------------------------
+// 6. 見た目と画面表示
+// ----------------------------------------------------------------------------
+// 値が変わったときだけ API を呼ぶ
+function opt(s, key, value) {
+  const j = JSON.stringify(value)
+  if (s.opts[key] === j) return
+  s.opts[key] = j
+  call("setClientOption", s.id, key, value)
+}
+function ent(s, key, value) {
+  const j = JSON.stringify(value)
+  if (s.look[key] === j) return
+  s.look[key] = j
+  call("setTargetedPlayerSettingForEveryone", s.id, key, value, true)
+}
+function attach(s, node, hat, offset) {
+  const j = JSON.stringify(hat || null)
+  if ((s.look[node] || "null") === j) return
+  s.look[node] = j
+  if (hat) call("updateEntityNodeMeshAttachment", s.id, node, "BloxdBlock", { blockName: hat[0], size: hat[1] }, offset, [0, 0, 0])
+  else call("updateEntityNodeMeshAttachment", s.id, node, null)
+}
+
+const kitNow = (s) => KITS[s.inMatch ? s.mKit : s.kit]
+const roleKey = (s) => (s.role === "lobby" && s.afk ? "afk" : s.role)
+
+function applyLook(s) {
+  const r = ROLES[roleKey(s)]
+  const hidden = s.invisUntil > now()
+  ent(s, "nameTagInfo", hidden ? { content: [] } : {
+    content: [txt(r.tag + s.name, r.tag ? r.color : COL.white)],
+    subtitle: [txt(kitNow(s).name, kitNow(s).color)],
+  })
+  ent(s, "overlayColour", hidden ? null : r.tint || null)
+  ent(s, "canSee", s.role !== "spec")
+  attach(s, "HeadMesh", hidden ? null : r.hat, [0, 0.95, 0])
+  attach(s, "TorsoNode", s.role === "frozen" ? ["Ice", [1.15, 2.1, 1.15]] : null, [0, 0, 0])
+  opt(s, "cameraTint", s.role === "frozen" ? [0.55, 0.85, 1, 0.25] : null)
+}
+function setRole(s, role) {
+  s.role = role
+  s.hudDirty = true
+  call("clearDirectionArrow", s.id, null)
+  applyLook(s)
+  updateBoard(s)
+}
+
+function updateBoard(s) {
+  const v = { role: ROLES[roleKey(s)].label, kit: kitNow(s).name, coins: s.coins, wins: s.wins, tags: s.tags }
+  const j = JSON.stringify(v)
+  if (j === s.board) return
+  s.board = j
+  call("setTargetedPlayerSettingForEveryone", s.id, "lobbyLeaderboardValues", v, true)
+  call("setTargetedPlayerSettingForEveryone", s.id, "colorInLobbyLeaderboard", ROLES[roleKey(s)].color, true)
+}
+
+function updateHud(s) {
+  s.hudDirty = false
+  const t = now()
+  const rows = []
+  const row = (k, v, c) => rows.push(txt(k + "  ", COL.gray), txt(v + "\n", c))
+  let top = null
+  if (M && M.phase !== "result") {
+    const mode = MODES[M.mode]
+    const bomb = M.mode === "hot_potato" && !M.solo
+    const left = M.phase === "intro" ? "まもなく" : bomb ? "爆発まで " + Math.max(0, Math.ceil((M.roundEndsAt - t) / 1000)) + "秒" : mmss(M.endsAt - t)
+    const hot = M.phase === "play" && (bomb ? M.roundEndsAt : M.endsAt) - t <= 10000
+    row("モード", mode.name, mode.color)
+    row("残り時間", left, hot ? COL.red : COL.white)
+    const n = (r) => withRole(r).length
+    if (M.mode === "infection") row("人数", "逃走者 " + n("runner") + " / 鬼 " + n("oni"), COL.white)
+    if (M.mode === "freeze_tag") row("人数", "逃走者 " + n("runner") + " / 氷漬け " + n("frozen"), COL.white)
+    if (M.mode === "hot_potato") row("生存", players().length + "人", COL.white)
+    if (M.mode === "crown_tag") {
+      if (s.inMatch) row("ポイント", s.points + "pt", COL.gold)
+      const best = players().sort((a, b) => b.points - a.points)[0]
+      if (best) row("首位", best.name.slice(0, 16) + " " + best.points + "pt", COL.white)
+    }
+    top = [txt(mode.name + "  ", mode.color, 20, true), txt(left, hot ? COL.red : COL.white, 20, true)]
+  } else if (M) {
+    row("モード", MODES[M.mode].name, MODES[M.mode].color)
+    row("残り時間", "終了", COL.white)
+  } else {
+    row("モード", "ロビー", COL.white)
+    row("残り時間", lobbyStatus(), lobbyEndsAt ? COL.green : COL.gray)
+    top = [txt(lobbyEndsAt ? "試合開始まで " : "", COL.white, 20, true), txt(lobbyStatus(), lobbyEndsAt ? COL.green : COL.gray, 20, true)]
+  }
+  const r = ROLES[roleKey(s)]
+  row("役割", r.label, r.color)
+  row("Kit", kitNow(s).name, kitNow(s).color)
+  rows.push(txt("コイン  ", COL.gray), txt(s.coins, COL.gold))
+  if (s.flashUntil > t) rows.push(txt("  " + s.flash, COL.green, 20, true))
+  const text = [txt("PARKOUR TAG ARENA\n", COL.gold, 18, true)].concat(rows)
+  const j = JSON.stringify([text, top])
+  if (j !== s.hudText) {
+    s.hudText = j
+    opt(s, "RightInfoText", text)
+    opt(s, "middleTextTop", top || "")
+  }
+  opt(s, "middleTextUpper", s.role === "frozen" && M && M.phase === "play" ? [txt("氷漬け - 味方のタッチで復活", COL.ice, 24, true)] : "")
+  updateBoard(s)
+}
+function lobbyStatus() {
+  if (build) return "マップ建築中 " + buildPercent() + "%"
+  if (!mapReady) return "マップ準備中"
+  if (lobbyEndsAt) return Math.max(0, Math.ceil((lobbyEndsAt - now()) / 1000)) + "秒"
+  return "あと" + Math.max(1, CFG.minPlayers - waiting().length) + "人で開始"
+}
+
+// ----------------------------------------------------------------------------
+// 7. ショップと投票
+// ----------------------------------------------------------------------------
+function refreshKitShop(s) {
+  KIT_KEYS.forEach((key, i) => {
+    const k = KITS[key]
+    const own = s.kits.indexOf(key) >= 0
+    const on = s.kit === key
+    const short = k.price - s.coins
+    call("createShopItemForPlayer", s.id, "kit", key, {
+      image: k.icon, canBuy: !on && (own || short <= 0), isSelected: on, sortPriority: KIT_KEYS.length - i,
+      customTitle: k.name + (own ? "" : "  " + k.price + "コイン"),
+      buyButtonText: on ? "装備中" : own ? "装備する" : short > 0 ? "あと" + short + "コイン" : k.price + "コインで買う",
+      description: "通常: " + k.main.name + " (" + k.main.cd / 1000 + "秒)\n" + k.main.text +
+        "\nスキル: " + k.sub.name + " (" + k.sub.cd / 1000 + "秒)\n" + k.sub.text + "\n常時: " + k.passive,
+    })
+  })
+}
+function refreshVoteShop(s) {
+  MODE_KEYS.forEach((key, i) => {
+    const m = MODES[key]
+    const mine = votes[s.id] === key
+    call("createShopItemForPlayer", s.id, "vote", key, {
+      image: m.icon, canBuy: !mine, isSelected: mine, sortPriority: MODE_KEYS.length - i,
+      customTitle: m.name + "  " + voteCount(key) + "票", buyButtonText: mine ? "投票済み" : "投票する", description: m.text,
+    })
+  })
+}
+const voteCount = (key) => Object.keys(votes).filter((id) => P[id] && votes[id] === key).length
+
+function vote(s, key) {
+  if (!MODES[key] || votes[s.id] === key) return
+  votes[s.id] = key
+  sound(s, "uiClick", 0.6, 1.2)
+  for (const o of all()) refreshVoteShop(o)
+  sayAll(s.name + " が「" + MODES[key].name + "」に投票 (" + voteCount(key) + "票)", COL.gray)
+}
+function decideMode() {
+  const n = MODE_KEYS.map(voteCount)
+  const max = Math.max(...n)
+  return pick(MODE_KEYS.filter((k, i) => n[i] === max))   // 0 票や同数ならランダム
+}
+function chooseKit(s, key) {
+  const k = KITS[key]
+  if (!k) return
+  if (s.kits.indexOf(key) < 0) {
+    if (s.coins < k.price) return say(s, k.name + " はあと " + (k.price - s.coins) + " コイン必要です", COL.red)
+    s.kits.push(key)
+    s.kit = key
+    addCoins(s, -k.price)
+    sound(s, "cashRegister", 0.7, 1)
+    big(s, k.name + " を手に入れた!", COL.gold, 36)
+  } else {
+    s.kit = key
+    sound(s, "rpgMetalClick", 0.6, 1.1)
+    small(s, k.name + " を装備", k.color)
+  }
+  if (s.inMatch) say(s, "装備の変更は次の試合から反映されます", COL.gray)
+  savePlayer(s)
+  refreshKitShop(s)
+  applyLook(s)
+  s.hudDirty = true
+}
+function openShop(s, category) {
+  if (now() - s.shopAt < 300) return
+  s.shopAt = now()
+  if (s.inMatch) refreshKitShop(s)
+  call("openShop", s.id, false, category)
+}
+
+// ----------------------------------------------------------------------------
+// 8. 移動の状態 (速度・効果・固定)
+// ----------------------------------------------------------------------------
+function boost(s, mul, ms) { s.boostMul = mul; s.boostUntil = now() + ms }
+function slow(s, mul, ms) {
+  s.slowMul = mul
+  s.slowUntil = now() + ms
+  preset("slownessInner", s.pos, 0.6)
+}
+// いまの状態から速度と効果を決めて、変わったものだけ反映する
+function syncMove(s) {
+  const t = now()
+  const stuck = !!s.hold || s.role === "frozen"
+  const boosted = s.boostUntil > t
+  const slowed = s.slowUntil > t
+  const invis = s.invisUntil > t
+  const kit = kitNow(s)
+  let mul = s.inMatch && s.role !== "spec" ? kit.speed || 1 : 1
+  if (boosted) mul *= s.boostMul
+  if (slowed) mul *= s.slowMul
+  opt(s, "speedMultiplier", stuck ? 0.001 : Math.round(mul * 1000) / 1000)
+  opt(s, "jumpAmount", stuck ? 0.001 : slowed && s.slowMul < 0.4 ? 5 : 8)
+  opt(s, "airFrictionScale", !stuck && s.glideUntil > t ? 0 : 1)
+  effect(s, "Speed", !stuck && s.inMatch && (boosted || FAST_ROLES[s.role]) ? CFG.oniSpeedLevel : 0)
+  effect(s, "Slowness", slowed ? 1 : 0)
+  if (effect(s, "Invisible", invis ? 1 : 0)) applyLook(s)
+}
+function effect(s, name, level) {
+  if ((s.move[name] || 0) === level) return false
+  s.move[name] = level
+  if (level) call("applyEffect", s.id, name, null, { inbuiltLevel: level })
+  else call("removeEffect", s.id, name)
+  return true
+}
+function holdAt(s, pos, untilLoaded) {
+  s.hold = { pos, untilLoaded: !!untilLoaded, since: now() }
+  teleport(s, pos)
+  syncMove(s)
+}
+function release(s) { s.hold = null; syncMove(s) }
+
+function keepHold(s) {
+  const h = s.hold
+  if (h.untilLoaded && now() - h.since > 500) {
+    const f = [fl(h.pos[0]), fl(h.pos[1]) - 1, fl(h.pos[2])]
+    if (call("isBlockInLoadedChunk", ...f)) return call("getBlock", ...f) === "Air" ? mapLost() : release(s)
+  }
+  if (dist3(s.pos, h.pos) > 0.4) {
+    call("setPosition", s.id, h.pos[0], h.pos[1], h.pos[2])
+    call("setVelocity", s.id, 0, 0, 0)
+  }
+}
+// 氷漬け: 落下はするが、横には動けない
+function keepFrozen(s) {
+  if (Math.abs(s.pos[0] - s.anchor[0]) + Math.abs(s.pos[2] - s.anchor[2]) < 0.5) return
+  call("setPosition", s.id, s.anchor[0], s.pos[1], s.anchor[2])
+  call("setVelocity", s.id, 0, 0, 0)
+}
+
+function teleport(s, p) {
+  s.flingId++
+  s.glideUntil = 0
+  s.pos = p.slice()
+  if (s.role === "frozen") s.anchor = p.slice()
+  call("preventFallDamageNextGrounding", s.id)
+  call("setPosition", s.id, p[0], p[1], p[2])
+}
+// 速度を与えて飛ばす。keep 回だけ打ち直し、glide ミリ秒は空気抵抗を切って、途中で失速しないようにする
+function fling(s, v, keep, glide, hurt) {
+  const id = ++s.flingId
+  s.glideUntil = now() + (glide || 300)
+  opt(s, "airFrictionScale", 0)
+  if (!hurt) call("preventFallDamageNextGrounding", s.id)
+  call("setVelocity", s.id, v[0], v[1], v[2])
+  for (let i = 1; i <= (keep || 0); i++) {
+    laterFor(s, i * 50, () => {
+      if (s.flingId === id && playing(s) && s.role !== "frozen") call("setVelocity", s.id, v[0], v[1] - CFG.gravity * i * 0.05, v[2])
+    })
+  }
+}
+
+function freeze(s) {
+  s.anchor = s.pos.slice()
+  s.frozenAt = now()
+  s.flingId++
+  s.boostUntil = s.invisUntil = s.slowUntil = 0
+  setRole(s, "frozen")
+  call("setVelocity", s.id, 0, 0, 0)
+  syncMove(s)
+}
+function unfreeze(s) {
+  s.anchor = null
+  setRole(s, "runner")
+  syncMove(s)
+}
+
+// ----------------------------------------------------------------------------
+// 9. 能力
+// ----------------------------------------------------------------------------
+function useAbility(s, slot) {
+  const t = now()
+  const held = t - s.lastAlt < 220   // 押しっぱなし・二重の通知
+  s.lastAlt = t
+  if (!playing(s) || s.hold) return
+  if (s.role === "frozen") return
+  const a = KITS[s.mKit][slot]
+  if (t < s.cd[slot]) {
+    if (!held && t - s.cdMsgAt > 400) {
+      s.cdMsgAt = t
+      small(s, a.name + "  あと " + ((s.cd[slot] - t) / 1000).toFixed(1) + "秒", COL.gray)
+      sound(s, "uiClick", 0.3, 0.7)
+    }
+    return
+  }
+  s.lookDir = look(s)
+  s.pos = call("getPosition", s.id) || s.pos
+  const ok = a.use(s, s.lookDir)
+  if (ok !== true) {
+    if (!held && ok) { small(s, ok, COL.gray); sound(s, "uiClick", 0.3, 0.7) }
+    return
+  }
+  s.cd[slot] = t + a.cd
+  s.cooling[slot] = true
+  giveAbilityItem(s, slot)
+  if (slot === "main") call("initiateMiddleScreenBar", s.id, a.cd)
+}
+function giveAbilityItem(s, slot) {
+  const a = KITS[s.mKit][slot]
+  const cooling = s.cooling[slot]
+  call("setItemSlot", s.id, slot === "main" ? 0 : 1, a.item, null, {
+    customDisplayName: a.name, customDescription: a.text,
+    customAttributes: { bar: { fraction: cooling ? 0.05 : 1, colour: cooling ? COL.red : COL.green } },
+  })
+}
+function checkCooldowns(s) {
+  for (const slot of ["main", "sub"]) {
+    if (!s.cooling[slot] || now() < s.cd[slot]) continue
+    s.cooling[slot] = false
+    giveAbilityItem(s, slot)
+    sound(s, slot === "main" ? "uiClick" : "harp_pling", 0.35, 1.5)
+  }
+}
+
+// 味方かどうか。爆弾鬼ごっこと王冠争奪戦は全員が敵
+function allied(a, b) {
+  if (a === b) return true
+  if (M.mode !== "infection" && M.mode !== "freeze_tag") return false
+  return (a.role === "oni") === (b.role === "oni")
+}
+const around = (s, r, test) => players().filter((o) => o !== s && o.role !== "frozen" && dist3(o.pos, s.pos) <= r && test(o))
+const foes = (s, r) => around(s, r, (o) => !allied(s, o) && o.safeUntil < now())
+
+// --- スパイダー ---
+function useHook(s, d) {
+  const eye = [s.pos[0], s.pos[1] + 1.5, s.pos[2]]
+  const hit = rayBlock(eye, d, 22)
+  if (!hit) return "フックが届かない"
+  let goal = [hit.pos[0] + hit.face[0] * 0.7, hit.pos[1] - 0.5, hit.pos[2] + hit.face[2] * 0.7]
+  let ledge = false
+  if (hit.face[1] > 0) goal = [hit.pos[0], hit.y + 1.4, hit.pos[2]]
+  else if (hit.face[1] < 0) goal[1] = hit.y - 2.1
+  else {
+    // 縁の近くに当たったら、その上に着地させる
+    for (let k = 0; k <= 2 && !ledge; k++) {
+      const top = [hit.x + 0.5, hit.y + k + 2.1, hit.z + 0.5]
+      if (inArena(top, 0) && !solid(hit.x, hit.y + k + 1, hit.z) && !solid(hit.x, hit.y + k + 2, hit.z)) { goal = top; ledge = true }
+    }
+  }
+  const aim = (left) => {
+    const g = CFG.gravity
+    return [(goal[0] - s.pos[0]) / left, (goal[1] - s.pos[1]) / left + 0.5 * g * left, (goal[2] - s.pos[2]) / left]
+  }
+  const from = s.pos.slice()
+  const time = clamp(dist3(from, goal) / 26, 0.32, 0.85)
+  const v = aim(time)
+  fling(s, v, 1, time * 1000)
+  const id = s.flingId
+  const mine = () => P[s.id] === s && s.flingId === id && playing(s) && s.role !== "frozen"
+  // 途中で予定の軌道から大きく外れていたら、残り時間で狙い直す
+  later(time * 500, () => {
+    if (!mine()) return
+    const t = time / 2
+    const plan = [from[0] + v[0] * t, from[1] + v[1] * t - 0.5 * CFG.gravity * t * t, from[2] + v[2] * t]
+    if (dist3(plan, s.pos) > 2.5) { const w = aim(Math.max(0.25, t)); call("setVelocity", s.id, w[0], w[1], w[2]) }
+  }, true)
+  // 縁に着いたら勢いを落として乗りやすくする。手前で止まっていたら、上へ乗り上げさせる
+  const f = flat([goal[0] - from[0], 0, goal[2] - from[2]])
+  if (ledge) later(time * 1000, () => {
+    if (!mine()) return
+    const short = (goal[0] - s.pos[0]) * f[0] + (goal[2] - s.pos[2]) * f[2]
+    if (short < 0.8) call("setVelocity", s.id, v[0] * 0.35, clamp(v[1] - CFG.gravity * time, -4, 5), v[2] * 0.35)
+    else if (short < 3.5 && Math.abs(s.pos[1] - goal[1]) < 3) call("setVelocity", s.id, f[0] * 6, clamp((goal[1] - s.pos[1]) * 4, 5, 11), f[2] * 6)
+  }, true)
+
+  // 見た目: 刺さった場所とプレイヤーを線でつなぎ、軌跡に光を置く
+  const rope = call("attemptCreateMeshEntity", "Box", { width: 0.3, height: 0.3, depth: 0.3, diffuseColor: [255, 255, 255], emissiveColor: [200, 220, 255], lineToEId: s.id }, "")
+  if (rope) {
+    call("setPosition", rope, hit.pos[0], hit.pos[1], hit.pos[2])
+    later(time * 1000 + 100, () => call("deleteMeshEntity", rope))
+  }
+  for (let i = 1; i <= 6; i++) {
+    const k = i / 6
+    burst([eye[0] + (hit.pos[0] - eye[0]) * k, eye[1] + (hit.pos[1] - eye[1]) * k, eye[2] + (hit.pos[2] - eye[2]) * k], "glint", 3, [220, 235, 255], { r: 0.1, power: 0.6, size: 0.25 })
+  }
+  soundAt(s.pos, "bow", 0.8, 1.3)
+  soundAt(hit.pos, "rpgMetalClick", 0.7, 1)
+  return true
+}
+function useWeb(s) {
+  const list = foes(s, 6)
+  if (!list.length) return "近くに敵がいない"
+  burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "square_particle", 60, [240, 240, 240], { r: 1, power: 12, size: 0.2, life: 0.5 })
+  soundAt(s.pos, "cryptWhoosh", 0.8, 1.3)
+  for (const o of list) {
+    slow(o, 0.3, 2500)
+    burst(o.pos, "square_particle", 25, [250, 250, 250], { r: 0.6, h: 1.8, power: 0.5, size: 0.2, life: 1.2 })
+    big(o, "クモの巣!", COL.white, 32)
+  }
+  small(s, list.length + "人を捕らえた", COL.white)
+  return true
+}
+
+// --- ランナー ---
+function useDash(s, d) {
+  const y = clamp(d[1], -0.3, 0.8)
+  const h = Math.sqrt(1 - y * y)
+  const f = flat(d)
+  fling(s, [f[0] * h * 19, y * 14 + 4.5, f[2] * h * 19], 2)
+  burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "z-particle", 18, [120, 255, 170], { r: 0.4, power: 4, dir1: [-f[0] - 0.3, 0, -f[2] - 0.3], dir2: [-f[0] + 0.3, 0.4, -f[2] + 0.3] })
+  preset("speedOuter", s.pos)
+  soundAt(s.pos, "sweep6", 0.7, 1.2)
+  return true
+}
+function useOverdrive(s) {
+  boost(s, 1.55, 4000)
+  big(s, "オーバードライブ!", COL.green, 32)
+  for (let i = 0; i < 8; i++) laterFor(s, i * 500, () => { if (playing(s)) preset("speedInner", s.pos) })
+  soundAt(s.pos, "futureStrangePulse", 0.7, 1.4)
+  return true
+}
+
+// --- ジャンパー ---
+function useHop(s, d) {
+  const f = flat(d)
+  fling(s, [f[0] * 11, 10.5, f[2] * 11], 1)
+  preset("jumpBoostOuter", s.pos)
+  soundAt(s.pos, "drumSwish1", 0.7, 1.4)
+  return true
+}
+function useSuperJump(s, d) {
+  const f = flat(d)
+  const k = clamp(1 - d[1], 0, 1) * 7   // 真上を見ていれば真上、前を見ていれば斜め前
+  fling(s, [f[0] * k, 21, f[2] * k], 1, 800)
+  preset("jumpBoostInner", s.pos)
+  preset("limeFirecrackerSmall", s.pos)
+  soundAt(s.pos, "bigDrumSwish1", 0.8, 1.2)
+  return true
+}
+
+// --- ニンジャ ---
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+// 前後左右 1.2 ブロック以内の壁を探し、跳ね返る向きを返す
+function findWall(s) {
+  let best = null
+  let score = 9
+  for (const [dx, dz] of SIDES) {
+    let last = ""
+    for (const d of [0.5, 0.85, 1.2]) {
+      const x = s.pos[0] + dx * d, z = s.pos[2] + dz * d
+      const cell = fl(x) + "," + fl(z)
+      if (cell === last) continue
+      last = cell
+      if (!solid(x, s.pos[1] + 0.3, z) && !solid(x, s.pos[1] + 1.3, z)) continue
+      const v = d - 0.3 * (s.lookDir[0] * dx + s.lookDir[2] * dz)   // 両側が壁なら、見ている側を優先
+      if (v < score) { score = v; best = [-dx, -dz] }
+      break
+    }
+  }
+  return best
+}
+function wallKick(s, n) {
+  const f = flat(s.lookDir)
+  const along = f[0] * n[0] + f[2] * n[1]
+  const tx = f[0] - n[0] * along, tz = f[2] - n[1] * along   // 壁に沿った向きの勢いは残す
+  s.kickAt = now()
+  fling(s, [n[0] * 10.5 + tx * 5, 13, n[1] * 10.5 + tz * 5], 1)
+  burst([s.pos[0] - n[0] * 0.5, s.pos[1] + 0.3, s.pos[2] - n[1] * 0.5], "generic_2", 14, [200, 160, 255], { power: 3 })
+  soundAt(s.pos, "drumSwish2", 0.8, 1.3)
+}
+function useStep(s, d) {
+  const n = findWall(s)
+  const f = flat(d)
+  const facing = n && f[0] * n[0] + f[2] * n[1] < -0.5
+  if (n && (s.airTicks >= 3 || facing)) { wallKick(s, n); return true }
+  fling(s, [f[0] * 17, 2.5, f[2] * 17], 2)
+  burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "generic_2", 16, [120, 80, 170], { r: 0.4, h: 1.2, power: 1 })
+  soundAt(s.pos, "rpgCloth1", 0.8, 1.2)
+  return true
+}
+function useSmoke(s) {
+  s.invisUntil = now() + 3000
+  boost(s, 1.3, 3000)
+  burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "generic_2", 60, [90, 90, 100], { r: 0.8, h: 1.2, power: 3, size: 1.2, life: 1.5 })
+  soundAt(s.pos, "extinguisherSpray", 0.7, 1.2)
+  small(s, "透明化!", COL.purple)
+  return true
+}
+// 空中 + 壁際のときだけ、ジャンプ入力を 1 回受け付けられるようにする
+function tickNinja(s) {
+  const st = call("getBlockCoordinatesPlayerStandingOn", s.id)
+  if (st && st.length) { s.airTicks = 0; s.airUsed = 0; s.wall = null } else {
+    s.airTicks += 2
+    if (tickN % 4 === 0) s.lookDir = look(s)
+    s.wall = findWall(s)
+  }
+  opt(s, "airJumpCount", s.airTicks ? s.airUsed + (s.wall && s.airUsed < CFG.wallKicks ? 1 : 0) : 0)
+}
+function ninjaJump(s) {
+  if (s.airTicks < 3) return
+  s.airUsed++
+  const n = findWall(s)
+  if (n && s.airUsed <= CFG.wallKicks && now() - s.kickAt > 350) { s.lookDir = look(s); wallKick(s, n) }
+}
+
+// --- テレポーター ---
+function useBlink(s, d) {
+  let to = null
+  for (let r = 5; r >= 1.5 && !to; r -= 0.5) {
+    for (const up of [0, 0.5, 1]) {
+      const p = [s.pos[0] + d[0] * r, s.pos[1] + d[1] * r + up, s.pos[2] + d[2] * r]
+      if (up && d[1] > 0.3) break
+      if (fl(p[1] + 0.02) > fl(p[1])) p[1] = fl(p[1]) + 1   // 床にわずかに埋まるのを防ぐ
+      if (inArena(p, 0.35) && bodyFree(p)) { to = p; break }
+    }
+  }
+  if (!to) return "ここでは使えない"
+  preset("purpleFirecrackerSmall", s.pos)
+  burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "soul_0", 14, [190, 120, 255], { h: 1 })
+  soundAt(s.pos, "warperPhase1", 0.7, 1.3)
+  teleport(s, to)
+  const f = flat(d)
+  call("setVelocity", s.id, f[0] * 7, 3, f[2] * 7)
+  burst([to[0], to[1] + 0.8, to[2]], "soul_0", 20, [220, 170, 255], { h: 1 })
+  return true
+}
+function useSwap(s, d) {
+  let best = null
+  let near = 99
+  for (const o of players()) {
+    if (o === s) continue
+    const v = [o.pos[0] - s.pos[0], o.pos[1] + 0.9 - s.pos[1] - 1.5, o.pos[2] - s.pos[2]]
+    const along = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]
+    if (along <= 0 || along > 18 || along >= near) continue
+    const off = Math.sqrt(Math.max(0, v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - along * along))
+    if (off <= 1.6 + 0.12 * along) { best = o; near = along }
+  }
+  if (!best) return "視線の先に相手がいない"
+  const a = s.pos.slice()
+  const b = best.pos.slice()
+  teleport(s, b)
+  teleport(best, a)
+  for (const o of [s, best]) {
+    o.noTouchUntil = Math.max(o.noTouchUntil, now() + 400)   // 入れ替わった瞬間のタッチ事故を防ぐ
+    preset("magentaFirecrackerSmall", o.pos)
+    shake(o, 0.3, 200)
+  }
+  big(s, "スワップ!", COL.purple, 32)
+  big(best, s.name + " と入れ替わった!", COL.purple, 32)
+  soundAt(a, "warperPhase2", 0.8, 1)
+  soundAt(b, "warperPhase2", 0.8, 1)
+  return true
+}
+
+// --- クロノ ---
+function useRewind(s) {
+  const t = now() - 3000
+  let h = null
+  for (const e of s.hist) if (e.t <= t || !h) h = e
+  if (!h || now() - h.t < 1000) return "まだ戻れない"
+  let to = h.p.slice()
+  if (!bodyFree(to)) to[1] += 1
+  if (!bodyFree(to)) return "戻る場所がふさがっている"
+  for (const e of s.hist) if (e.t >= h.t) burst([e.p[0], e.p[1] + 0.9, e.p[2]], "glint", 4, [255, 220, 110], { size: 0.35, power: 0.5 })
+  soundAt(s.pos, "pulseFromTheDark", 0.7, 1.6)
+  teleport(s, to)
+  call("setVelocity", s.id, 0, 0, 0)
+  preset("yellowFirecrackerSmall", to)
+  soundAt(to, "magicAccent1", 0.7, 1.2)
+  s.hist = []
+  return true
+}
+function useTimeStop(s) {
+  const list = foes(s, 7)
+  if (!list.length) return "近くに敵がいない"
+  burst([s.pos[0], s.pos[1] + 0.5, s.pos[2]], "glint", 70, [255, 215, 90], { r: 3.5, h: 2, power: 2, size: 0.4, life: 1.2 })
+  soundAt(s.pos, "suspenseRiser", 0.6, 1.8)
+  for (const o of list) { slow(o, 0.4, 2000); big(o, "時間が遅くなった!", COL.gold, 32) }
+  small(s, list.length + "人の時間を遅くした", COL.gold)
+  return true
+}
+
+// --- ブラスター ---
+function useRocket(s, d) {
+  fling(s, [-d[0] * 13, 16 + Math.max(0, -d[1]) * 3, -d[2] * 13], 1, 500)
+  preset("orangeFirecrackerLarge", s.pos)
+  preset("stomp", s.pos, 1)
+  shake(s, 0.4, 250)
+  soundAt(s.pos, "cannonFire1", 0.7, 1.2)
+  return true
+}
+function useShockwave(s) {
+  const list = around(s, 6, (o) => o.safeUntil < now())
+  if (!list.length) return "近くに相手がいない"
+  preset("stomp", s.pos, 2)
+  burst([s.pos[0], s.pos[1] + 0.4, s.pos[2]], "pixel_puff_6", 60, [255, 150, 60], { r: 1, power: 14, size: 0.6, life: 0.5, dir2: [1, 0.3, 1] })
+  soundAt(s.pos, "cannonFire2", 0.9, 0.9)
+  for (const o of list) {
+    let v = flat([o.pos[0] - s.pos[0], 0, o.pos[2] - s.pos[2]])
+    if (!v[0] && !v[2]) v = flat(s.lookDir)
+    fling(o, [v[0] * 15, 10, v[2] * 15], 1, 300, true)
+    big(o, "吹き飛ばされた!", COL.orange, 32)
+    shake(o, 0.5, 300)
+  }
+  small(s, list.length + "人を吹き飛ばした", COL.orange)
+  return true
+}
+
+// --- エンジニア ---
+const isAir = (x, y, z) => call("getBlock", x, y, z) === "Air"
+function placeTemp(cells, block, ms, extra) {
+  const put = cells.filter((c) => isAir(c[0], c[1], c[2]))
+  for (const c of put) call("setBlock", c[0], c[1], c[2], block)
+  temps.push({ cells: put, block, until: now() + ms, ...extra })
+}
+function removeTemp(t) {
+  for (const c of t.cells) if (call("getBlock", c[0], c[1], c[2]) === t.block) call("setBlock", c[0], c[1], c[2], "Air")
+}
+function usePad(s) {
+  const x = fl(s.pos[0]), z = fl(s.pos[2])
+  let y = fl(s.pos[1] + 0.05)
+  if (isAir(x, y - 1, z) && y - 1 >= CFG.arena.y) y--   // 空中なら足の下に置く
+  if (!isAir(x, y, z) || !inArena([x + 0.5, y, z + 0.5], 0) || solid(x, y + 1, z) || solid(x, y + 2, z)) return "ここには置けない"
+  placeTemp([[x, y, z]], "Block of Emerald", 5000, { kind: "pad", x: x + 0.5, y: y + 1, z: z + 0.5 })
+  // そのマスに立っている人 (自分も含む) は上に乗せて、そのまま打ち上げる
+  for (const o of players()) {
+    if (Math.abs(o.pos[0] - x - 0.5) < 0.8 && Math.abs(o.pos[2] - z - 0.5) < 0.8 && o.pos[1] > y - 1.7 && o.pos[1] < y + 1 && o.role !== "frozen") {
+      teleport(o, [o.pos[0], y + 1.05, o.pos[2]])
+      bounce(o)
+    }
+  }
+  bounce(s)
+  return true
+}
+function bounce(s) {
+  if (now() - s.bouncedAt < 400 || s.role === "frozen" || s.hold) return
+  s.bouncedAt = now()
+  const v = call("getVelocity", s.id) || [0, 0, 0]
+  fling(s, [v[0], 18, v[2]], 1)
+  preset("jumpBoostInner", s.pos)
+  burst(s.pos, "arrow", 12, [90, 255, 150], { power: 5, dir1: [-0.2, 1, -0.2], dir2: [0.2, 1.5, 0.2] })
+  soundAt(s.pos, "bigDrumSwish2", 0.8, 1.4)
+}
+function useGate(s) {
+  const x = fl(s.pos[0]), z = fl(s.pos[2])
+  let y = fl(s.pos[1] + 0.05)
+  for (let i = 0; i < 4 && !solid(x, y - 1, z); i++) y--
+  const cells = []
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    if (inArena([x + dx + 0.5, y, z + dz + 0.5], 0) && isAir(x + dx, y, z + dz) && solid(x + dx, y - 1, z + dz)) cells.push([x + dx, y, z + dz])
+  }
+  if (!cells.length) return "床の上で使おう"
+  placeTemp(cells, "Yellow Carpet", 6000, { kind: "gate", owner: s.id, x: x + 0.5, y, z: z + 0.5 })
+  preset("speedInner", [x + 0.5, y, z + 0.5], 1.5)
+  soundAt(s.pos, "futureStrangePulse", 0.7, 1.2)
+  return true
+}
+function tickTemps() {
+  const t = now()
+  for (const g of temps) {
+    if (g.until <= t) { removeTemp(g); g.done = true; continue }
+    if (!M || M.phase !== "play") continue
+    const owner = g.kind === "gate" ? P[g.owner] : null
+    for (const s of players()) {
+      const h = s.pos[1] - g.y
+      if (g.kind === "pad" && Math.abs(s.pos[0] - g.x) < 0.8 && Math.abs(s.pos[2] - g.z) < 0.8 && h > -0.15 && h < 0.3) bounce(s)
+      if (owner && Math.abs(s.pos[0] - g.x) < 1.7 && Math.abs(s.pos[2] - g.z) < 1.7 && h > -0.2 && h < 1.2 && allied(owner, s)) {
+        if (s.boostUntil < t) { small(s, "スピードアップ!", COL.gold); sound(s, "exp_collect", 0.6, 1.5) }
+        if (s.boostUntil < t + 2800) boost(s, Math.max(1.4, s.boostUntil > t ? s.boostMul : 0), 3000)
+      }
+    }
+  }
+  if (temps.some((g) => g.done)) temps = temps.filter((g) => !g.done)
+}
+function clearTemps() {
+  for (const g of temps) removeTemp(g)
+  temps = []
+}
+
+// ----------------------------------------------------------------------------
+// 10. 試合の進行
+// ----------------------------------------------------------------------------
+const waiting = () => all().filter((s) => !s.inMatch && !s.afk && s.ready)
+const ap = (lx, ly, lz) => [CFG.arena.x + lx, CFG.arena.y + ly, CFG.arena.z + lz]
+const lp = (lx, ly, lz) => ap(CFG.lobby.dx + lx, CFG.lobby.dy + ly, CFG.lobby.dz + lz)
+
+// 立つ場所 (アリーナ内の座標)
+const TOWER_SPAWNS = [[19.5, 15, 18.5], [20.5, 15, 21.5], [18.5, 15, 21.5], [21.5, 15, 18.5]]
+const SPAWNS = [
+  [2.5, 6, 2.5], [37.5, 6, 37.5], [37.5, 6, 2.5], [2.5, 6, 37.5],
+  [20, 6, 1.5], [20, 6, 38.5], [1.5, 11, 20], [38.5, 11, 20],
+  [3.5, 0, 14.5], [36.5, 0, 25.5], [25.5, 0, 4.5], [14.5, 0, 35.5],
+  [3.5, 0, 25.5], [36.5, 0, 14.5], [15.5, 0, 6.5], [24.5, 0, 33.5],
+]
+const LOBBY_SPAWN = [9, 0, 14.5]
+
+function startOni(list) {
+  for (const s of list) setRole(s, "runner")
+  if (M.solo) return
+  const n = list.length >= CFG.twoOniFrom ? 2 : 1
+  for (const s of shuffle(list).slice(0, n)) { s.firstOni = true; setRole(s, "oni") }
+}
+function newOni(from) {
+  const s = pick(from)
+  if (!s) return
+  s.anchor = null
+  s.firstOni = true
+  setRole(s, "oni")
+  syncMove(s)
+  big(s, "あなたが新しい鬼!", COL.red, 48)
+  tellOthers([s], s.name + " が新しい鬼になった", COL.red)
+  soundMatch("horrorAccent1", 0.6, 1.2)
+}
+function giveBomb(s) {
+  setRole(s, "bomb")
+  s.invisUntil = 0
+}
+function nextBomb(list) {
+  const s = pick(list)
+  giveBomb(s)
+  M.roundEndsAt = now() + CFG.bombSec * 1000
+  M.passLockUntil = now() + CFG.passLockMs
+  big(s, "あなたが爆弾持ち!", COL.orange, 48)
+  tellOthers([s], s.name + " が爆弾持ち!", COL.orange)
+}
+function explode() {
+  const s = withRole("bomb")[0]
+  if (s) {
+    const p = s.pos
+    preset("redFirecrackerLarge", p, 1)
+    preset("orangeFirecrackerLarge", p, 1.5)
+    preset("stomp", p, 2)
+    soundAt(p, "cannonFire", 1, 0.8, 60)
+    for (const o of players()) if (dist3(o.pos, p) < 10) shake(o, 0.6, 400)
+    setRole(s, "spec")
+    spectate(s)
+    big(s, "爆発! 脱落...", COL.red, 48, 1800)
+    tellOthers([s], s.name + " が爆発した!", COL.red)
+  }
+  const rest = players()
+  if (rest.length <= 1) return endMatch(rest, (rest[0] ? rest[0].name : "") + " の勝利!", COL.orange)
+  nextBomb(rest)
+}
+function spectate(s) {
+  s.boostUntil = s.slowUntil = s.invisUntil = 0
+  call("clearInventory", s.id)
+  opt(s, "customButtons", [])
+  opt(s, "fallDamage", false)
+  opt(s, "airJumpCount", 0)
+  opt(s, "canFly", true)
+  teleport(s, ap(19.5, 17, 19.5))
+  syncMove(s)
+  say(s, "観戦モード: ジャンプ 2 回で飛べます", COL.gray)
+}
+
+function startMatch(key) {
+  const list = waiting()
+  if (!mapReady || build || M || !list.length) return false
+  const mode = MODES[key]
+  const t = now()
+  M = {
+    id: ++matchSeq, mode: key, phase: "intro", ids: list.map((s) => s.id), solo: list.length < 2,
+    playAt: t + CFG.introSec * 1000, endsAt: 0, roundEndsAt: 0, passLockUntil: 0, warned: false,
+  }
+  lobbyEndsAt = 0
+  votes = {}
+  for (const s of list) {
+    Object.assign(s, freshMatchState(s.kit))
+    s.inMatch = true
+    s.creative = call("getClientOption", s.id, "creative") === true
+  }
+  mode.start(list)
+  const lead = shuffle(TOWER_SPAWNS)
+  const spots = shuffle(SPAWNS)
+  let a = 0, b = 0
+  for (const s of list) {
+    const top = FAST_ROLES[s.role] || s.role === "crown"
+    enterArena(s, top ? lead[a++ % lead.length] : spots[b++ % spots.length])
+    const r = ROLES[s.role]
+    big(s, mode.name, mode.color, 56, 1500)
+    laterFor(s, 500, () => big(s, "あなたは " + r.label, r.color, 40, 1500))
+  }
+  if (M.solo) say(list[0], "1人なので練習モードです (コインと勝敗なし)", COL.gray)
+  for (const o of all()) { refreshVoteShop(o); o.hudDirty = true }
+  for (let i = 3; i >= 1; i--) {
+    later((CFG.introSec - i) * 1000, () => {
+      if (M.phase !== "intro") return
+      for (const s of joined()) { big(s, String(i), COL.white, 64, 800); sound(s, "game_start_countdown_0" + (4 - i), 0.8, 1) }
+    }, true)
+  }
+  return true
+}
+function enterArena(s, spot) {
+  const kit = KITS[s.mKit]
+  if (s.creative) call("setClientOption", s.id, "creative", false)
+  lockItems(s, true)
+  opt(s, "canFly", false)
+  opt(s, "fallDamage", !kit.noFall)
+  opt(s, "airJumpCount", kit.airJump || 0)
+  opt(s, "highlightedHotbarSlots", [0, 1])
+  opt(s, "customButtons", [
+    { id: "main", icon: kit.main.item, keycode: "KeyR", description: kit.main.name },
+    { id: "sub", icon: kit.sub.item, keycode: "KeyF", description: kit.sub.name },
+  ])
+  call("clearInventory", s.id)
+  giveAbilityItem(s, "main")
+  giveAbilityItem(s, "sub")
+  call("setSelectedInventorySlotI", s.id, 0)
+  call("setHealth", s.id, 100)
+  const p = ap(spot[0], spot[1], spot[2])
+  holdAt(s, p)
+  // 外周にいる人は中央を、タワーの上にいる人は外側を見下ろす
+  const c = ap(20, 0, 20)
+  const out = spot[1] > 12 ? -1 : 1
+  call("setCameraDirection", s.id, [(c[0] - p[0]) * out || 0.1, out < 0 ? -0.6 : 0, (c[2] - p[2]) * out || 0.1])
+}
+function beginPlay() {
+  const t = now()
+  const mode = MODES[M.mode]
+  M.phase = "play"
+  M.endsAt = t + (CFG.modeSec[M.mode] || (M.solo ? 120 : 36000)) * 1000
+  if (mode.begin) mode.begin()
+  for (const s of joined()) {
+    release(s)
+    s.hudDirty = true
+    big(s, "START!", COL.gold, 64, 1000)
+    sound(s, "game_start_countdown_final", 0.9, 1)
+    const r = ROLES[s.role]
+    laterFor(s, 700, () => small(s, M.solo ? "右クリックで能力を試そう" : r.goal, r.color))
+    laterFor(s, 6000, () => opt(s, "highlightedHotbarSlots", []))
+  }
+}
+
+function endMatch(winners, title, color) {
+  if (!M || M.phase === "result") return
+  M.phase = "result"
+  M.resultUntil = now() + CFG.resultSec * 1000
+  clearTemps()
+  const solo = M.solo
+  for (const s of joined()) {
+    const won = winners.indexOf(s) >= 0
+    call("clearDirectionArrow", s.id, null)
+    s.boostUntil = s.slowUntil = s.invisUntil = 0
+    s.hold = null
+    if (s.role === "frozen") { s.anchor = null; s.role = "runner"; applyLook(s) }
+    opt(s, "highlightedHotbarSlots", [])
+    syncMove(s)
+    s.hudDirty = true
+    if (solo) { big(s, "練習終了", COL.white, 48, 2500); continue }
+    big(s, title, color, 48, 3000)
+    laterFor(s, 600, () => big(s, won ? "WIN!" : "LOSE", won ? COL.gold : COL.gray, 56, 2500))
+    if (won) { s.wins++; preset("yellowFirecrackerLarge", s.pos) }
+    sound(s, won ? "crowdCheer" : "lowDrum1", 0.7, 1)
+    const coins = CFG.coin.join + (won ? CFG.coin.win : 0)
+    s.coins += coins   // すぐに退出しても消えないように先に加算し、演出だけ遅らせる
+    laterFor(s, 1200, () => showCoins(s, coins))
+  }
+  if (solo) return
+  sayAll(MODES[M.mode].name + "  " + title, color)
+  if (winners.length) sayAll("勝者: " + winners.map((s) => s.name).join(", ").slice(0, 300), COL.gold)
+}
+// 参加者全員をロビーへ戻す
+function closeMatch() {
+  const list = joined()
+  clearTemps()
+  M = null
+  lobbyEndsAt = 0
+  for (const s of list) {
+    s.inMatch = false
+    if (s.creative) call("setClientOption", s.id, "creative", true)
+    enterLobby(s)
+  }
+}
+function leaveMatch(s) {
+  if (!M || M.ids.indexOf(s.id) < 0) return
+  M.ids = M.ids.filter((id) => id !== s.id)
+  if (!M.ids.length) return closeMatch()
+  if (M.phase === "result" || M.solo || s.role === "spec") return
+  tellOthers([], s.name + " が退出", COL.gray)
+  if (M.mode !== "hot_potato" && M.ids.length < 2) return endMatch([], "人数不足で終了", COL.gray)
+  MODES[M.mode].left(s)
+}
+
+function tryTouch(a, b, via) {
+  if (!a || !b || a === b || !playing(a) || !playing(b)) return
+  const t = now()
+  if (a.role === "frozen" || t < a.noTouchUntil || t < b.safeUntil) return
+  MODES[M.mode].touch(a, b, via)
+}
+// タッチできる組み合わせだけ距離を調べる
+const TOUCHERS = { oni: ["runner"], runner: ["frozen"], bomb: ["alive"], chaser: ["crown"] }
+function touchNear() {
+  const list = players()
+  for (const a of list) {
+    for (const b of list) {
+      const to = TOUCHERS[a.role]
+      if (!to || a === b || to.indexOf(b.role) < 0) continue
+      const dx = a.pos[0] - b.pos[0], dz = a.pos[2] - b.pos[2]
+      if (dx * dx + dz * dz > CFG.touchDist * CFG.touchDist || Math.abs(a.pos[1] - b.pos[1]) > CFG.touchHeight) continue
+      tryTouch(a, b, "near")
+      if (!M || M.phase !== "play") return
+    }
+  }
+}
+
+function nearest(s, list) {
+  let best = null
+  let d = Infinity
+  for (const o of list) {
+    if (o === s) continue
+    const k = dist3(o.pos, s.pos) + (o.invisUntil > now() ? 500 : 0)   // 透明化中の相手は後回し
+    if (k < d) { d = k; best = o }
+  }
+  return best
+}
+function updateArrows() {
+  const targets = { oni: ["runner", "逃走者", COL.blue], bomb: ["alive", "渡す相手", COL.orange], chaser: ["crown", "王冠", COL.gold], runner: ["frozen", "救出", COL.ice] }
+  for (const s of players()) {
+    const a = targets[s.role]
+    const o = a && nearest(s, withRole(a[0]))
+    if (o) call("setDirectionArrow", s.id, "target", [o.pos[0], o.pos[1] + 1, o.pos[2]], a[1], true, { color: a[2] })
+    else if (s.arrow) call("clearDirectionArrow", s.id, "target")
+    s.arrow = !!o
+  }
+}
+
+// 試合中の 1 秒ごとの処理
+function matchSecond() {
+  const t = now()
+  if (M.phase === "play") {
+    const mode = MODES[M.mode]
+    if (mode.everySec) mode.everySec()
+    for (const s of players()) {
+      if (!M.solo && SURVIVE_ROLES[s.role] && ++s.survive >= CFG.coin.surviveSec) {
+        s.survive = 0
+        addCoins(s, CFG.coin.survive)
+      }
+      if (!inArena(s.pos, -1)) teleport(s, ap(...pick(SPAWNS)))
+    }
+    const end = M.mode === "hot_potato" && !M.solo ? M.roundEndsAt : M.endsAt
+    const left = Math.ceil((end - t) / 1000)
+    if (left <= (M.mode === "hot_potato" ? 5 : 10) && left > 0) soundMatch("beep", 0.5, left <= 3 ? 1.5 : 1)
+    if (left <= 30 && !M.warned && M.mode !== "hot_potato") {
+      M.warned = true
+      for (const s of joined()) big(s, "残り30秒!", COL.red, 40)
+    }
+  }
+  for (const s of withRole("spec")) if (!inArena(s.pos, -1)) teleport(s, ap(19.5, 17, 19.5))
+}
+function matchTick() {
+  const t = now()
+  if (M.phase === "intro" && t >= M.playAt) beginPlay()
+  if (M.phase === "play") {
+    touchNear()
+    if (!M || M.phase !== "play") return
+    for (const s of players()) {
+      checkCooldowns(s)
+      if (s.mKit === "ninja" && s.role !== "frozen" && tickN % 2 === 0) tickNinja(s)
+      if (s.mKit === "chrono" && tickN % 5 === 0) {
+        s.hist.push({ t, p: s.pos.slice() })
+        while (s.hist.length > 16) s.hist.shift()
+      }
+    }
+    if (tickN % 4 === 0) updateArrows()
+    const mode = MODES[M.mode]
+    if (mode.everyTick && !M.solo) mode.everyTick()
+    else if (t >= M.endsAt) {
+      if (M.solo) endMatch([], "", COL.white)
+      else mode.timeUp()
+    }
+  } else if (M.phase === "result" && t >= M.resultUntil) closeMatch()
+}
+
+// --- ロビー ---
+// 持ち物の操作とブロックの変更を止める。ロビーにいる creative の管理者だけは止めない
+function lockItems(s, on) {
+  for (const k of ["canChange", "inventoryItemsMoveable", "useFullInventory", "canCraft", "canPickUpItems"]) opt(s, k, !on)
+}
+const isBuilder = (s) => !s.inMatch && isAdmin(s) && call("getClientOption", s.id, "creative") === true
+function enterLobby(s) {
+  Object.assign(s, freshMatchState(s.kit))
+  s.hold = null
+  s.role = "lobby"
+  s.ready = !!mapReady
+  call("clearDirectionArrow", s.id, null)
+  opt(s, "canFly", false)
+  opt(s, "fallDamage", false)
+  opt(s, "airJumpCount", 0)
+  opt(s, "customButtons", [])
+  applyLook(s)
+  syncMove(s)
+  refreshKitShop(s)
+  refreshVoteShop(s)
+  s.hudDirty = true
+  if (!mapReady) return
+  lockItems(s, !isBuilder(s))
+  opt(s, "showKillfeed", false)
+  opt(s, "visionMinLightColour", "#8c8c8c")
+  call("clearInventory", s.id)
+  call("setItemSlot", s.id, 0, "Gold Coin", null, { customDisplayName: "Kitショップ", customDescription: "右クリックで開く" })
+  call("setItemSlot", s.id, 1, "Diamond", null, { customDisplayName: "モード投票", customDescription: "右クリックで開く" })
+  call("setSelectedInventorySlotI", s.id, 0)
+  call("setHealth", s.id, 100)
+  const i = all().indexOf(s)
+  holdAt(s, lp(LOBBY_SPAWN[0] - 2 + (i % 5), LOBBY_SPAWN[1], LOBBY_SPAWN[2]), true)
+  call("setCameraDirection", s.id, [0, 0, -1])
+}
+function lobbySecond() {
+  if (build || !mapReady) { lobbyEndsAt = 0; return }
+  const n = waiting().length
+  if (n < CFG.minPlayers) { lobbyEndsAt = 0; return }
+  if (!lobbyEndsAt) {
+    lobbyEndsAt = now() + CFG.lobbySec * 1000
+    for (const s of waiting()) sound(s, "refereeWhistle", 0.4, 1)
+    return
+  }
+  const left = Math.ceil((lobbyEndsAt - now()) / 1000)
+  if (left <= 0) startMatch(decideMode())
+  else if (left <= 5) for (const s of waiting()) sound(s, "beep", 0.4, 1)
+}
+function keepInLobby(s) {
+  if (s.hold || !mapReady || !s.ready) return
+  const builder = isBuilder(s)
+  lockItems(s, !builder)
+  if (builder) return
+  const a = lp(-1.5, -2, -1.5)
+  const b = lp(LOBBY + 1.5, LOBBY_H + 1, LOBBY + 1.5)
+  for (let i = 0; i < 3; i++) if (s.pos[i] < a[i] || s.pos[i] > b[i]) return holdAt(s, lp(...LOBBY_SPAWN), true)
+}
+
+// ----------------------------------------------------------------------------
+// 11. マップ (座標はアリーナ内側の角から。x, z は 0..39、床の上に立つ高さが y = 0)
+// ----------------------------------------------------------------------------
+const rot = (o) => [SIZE - 1 - o[3], o[1], SIZE - 1 - o[5], SIZE - 1 - o[0], o[4], SIZE - 1 - o[2], o[6]]
+const mirX = (o) => [SIZE - 1 - o[3], o[1], o[2], SIZE - 1 - o[0], o[4], o[5], o[6]]
+const mirZ = (o) => [o[0], o[1], SIZE - 1 - o[5], o[3], o[4], SIZE - 1 - o[2], o[6]]
+
+// 直方体 [x1, y1, z1, x2, y2, z2, ブロック] を順に塗り重ねる
+function arenaPlan() {
+  const ops = []
+  const add = (...o) => ops.push(o)
+  const both = (...o) => ops.push(o, rot(o))                                    // 180 度対称
+  const four = (...o) => ops.push(o, mirX(o), mirZ(o), rot(o))                  // 4 すみ対称
+  // 光る縁取り付きの床
+  const deck = (put, x1, z1, x2, z2, y, fill, edge) => { put(x1, y, z1, x2, y, z2, edge); put(x1 + 1, y, z1 + 1, x2 - 1, y, z2 - 1, fill) }
+  const S = SIZE
+
+  // 箱: 床・壁・ガラス・天井
+  add(-1, -1, -1, S, HEIGHT, S, "Light Blue Glass")
+  add(-1, -1, -1, S, 4, S, "Gray Concrete")
+  add(0, 0, 0, S - 1, HEIGHT - 1, S - 1, "Air")
+  add(0, -1, 0, S - 1, -1, S - 1, "Cyan Neon")
+  add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
+  for (let i = 4; i < S - 4; i += 8) { add(i, -1, 1, i, -1, S - 2, "White Concrete"); add(1, -1, i, S - 2, -1, i, "White Concrete") }
+  add(11, -1, 11, 28, -1, 28, "White Concrete")
+  add(12, -1, 12, 27, -1, 27, "Gray Concrete")
+  for (const i of [-1, 7, 15, 24, 32, S]) {
+    for (const w of [-1, S]) { add(i, 5, w, i, HEIGHT, w, "White Concrete"); add(w, 5, i, w, HEIGHT, i, "White Concrete") }
+    add(i, HEIGHT, -1, i, HEIGHT, S, "White Concrete")
+  }
+
+  // 中央タワー: 1 階 (高さ 4)・2 階 (9)・3 階 (14)
+  deck(add, 13, 13, 26, 26, 4, "Cyan Concrete", "Cyan Neon")
+  deck(add, 15, 15, 24, 24, 9, "Yellow Concrete", "Yellow Neon")
+  deck(add, 17, 17, 22, 22, 14, "Red Concrete", "Red Neon")
+  four(13, 0, 13, 13, 3, 13, "White Concrete")
+  four(15, 5, 15, 15, 8, 15, "White Concrete")
+  four(17, 10, 17, 17, 13, 17, "White Concrete")
+  both(24, 4, 19, 25, 4, 20, "Air")      // 1 階の抜け穴
+  both(19, 9, 22, 20, 9, 23, "Air")      // 2 階の抜け穴
+  add(18, 0, 18, 21, 13, 21, "White Concrete")
+  for (const y of [2, 7, 12]) add(18, y, 18, 21, y, 21, "Light Blue Neon")
+
+  // タワーの階段
+  for (let i = 0; i < 5; i++) {
+    both(11, Math.max(0, i - 1), 14 + i * 2, 12, i, 15 + i * 2, "Light Gray Concrete")           // 地上 → 1 階
+    both(15 + i * 2, Math.max(5, 4 + i), 13, 16 + i * 2, 5 + i, 14, "Light Gray Concrete")       // 1 階 → 2 階
+  }
+  for (const [z1, z2, y] of [[15, 16, 10], [17, 18, 11], [19, 19, 12], [20, 20, 13], [21, 22, 14]]) {
+    both(15, Math.max(10, y - 1), z1, 16, y, z2, "Light Gray Concrete")                           // 2 階 → 3 階
+  }
+
+  // 太い柱 4 本 (途中に足場の輪)
+  four(8, 0, 8, 10, 17, 10, "White Concrete")
+  deck(four, 7, 7, 11, 11, 8, "White Concrete", "Purple Neon")
+  four(8, 13, 8, 10, 13, 10, "Purple Neon")
+  four(8, 17, 8, 10, 17, 10, "Purple Neon")
+  four(9, 17, 9, 9, 17, 9, "White Concrete")
+  // 3 階から柱の上への飛び石
+  four(14, 15, 14, 15, 15, 15, "White Neon")
+  four(11, 16, 11, 12, 16, 12, "White Neon")
+
+  // 四すみの台 (高さ 5) と階段。色で方角が分かる
+  const corner = [["Red", (o) => o], ["Blue", mirX], ["Lime", mirZ], ["Orange", rot]]
+  for (const [c, f] of corner) {
+    const put = (...o) => ops.push(f(o))
+    deck(put, 0, 0, 5, 5, 5, c + " Concrete", c + " Neon")
+    put(5, 0, 5, 5, 4, 5, c + " Concrete")
+    for (let i = 0; i < 5; i++) put(6, Math.max(0, i - 1), 12 - i * 2, 7, i, 13 - i * 2, c + " Concrete")
+    for (let i = 0; i < 4; i++) put(0, 5 + i, 6 + i * 2, 1, 6 + i, 7 + i * 2, c + " Concrete")    // 高いバルコニーへ
+  }
+  // 南北の壁のバルコニー (高さ 5) と東西の壁のバルコニー (高さ 10)
+  both(6, 5, 0, 33, 5, 2, "Light Gray Concrete")
+  both(6, 5, 2, 33, 5, 2, "Magenta Neon")
+  for (const x of [12, 20, 27]) both(x, 0, 2, x, 4, 2, "White Concrete")
+  both(0, 10, 14, 2, 10, 25, "Light Gray Concrete")
+  both(2, 10, 14, 2, 10, 25, "Magenta Neon")
+  // 連絡橋
+  both(3, 9, 19, 14, 9, 20, "Glass")
+  both(13, 4, 3, 14, 4, 12, "Glass")
+
+  // 地上: 壁キック用の 2 枚壁、段差、ジャンプ台
+  both(17, 0, 5, 17, 7, 9, "Gray Concrete")
+  both(22, 0, 5, 22, 7, 9, "Gray Concrete")
+  both(17, 7, 5, 17, 7, 9, "Lime Neon")
+  both(22, 7, 5, 22, 7, 9, "Lime Neon")
+  both(7, 0, 16, 7, 0, 18, "Gray Concrete")
+  both(4, 0, 19, 5, 1, 20, "Orange Concrete")
+  both(8, 0, 22, 9, 0, 23, "Orange Concrete")
+  both(24, 0, 9, 25, 1, 10, "Yellow Concrete")
+  both(15, 0, 24, 16, 0, 24, "Gray Concrete")
+  four(12, 0, 6, 12, 0, 6, "Strong Jump Pad")
+  return ops
+}
+
+// ロビー (座標はロビー内側の角から)
+function lobbyPlan() {
+  const ops = []
+  const add = (...o) => ops.push(o)
+  const L = LOBBY
+  add(-1, -1, -1, L, LOBBY_H, L, "Glass")
+  add(-1, -1, -1, L, 0, L, "White Concrete")
+  add(0, 0, 0, L - 1, LOBBY_H - 1, L - 1, "Air")
+  for (const x of [-1, L]) for (const z of [-1, L]) add(x, 0, z, x, LOBBY_H, z, "White Concrete")
+  add(0, -1, 0, L - 1, -1, L - 1, "Cyan Neon")
+  add(1, -1, 1, L - 2, -1, L - 2, "White Concrete")
+  add(4, -1, 4, L - 5, -1, L - 5, "Cyan Concrete")
+  add(6, 0, 6, 11, 0, 11, "Yellow Neon")       // NPC の台
+  add(7, 0, 7, 10, 0, 10, "Yellow Concrete")
+  // 待ち時間に登れる段
+  add(2, 0, 0, 3, 0, 1, "Lime Concrete")
+  add(6, 0, 0, 7, 1, 1, "Yellow Concrete")
+  add(10, 0, 0, 11, 2, 1, "Orange Concrete")
+  add(14, 0, 0, 15, 3, 1, "Red Concrete")
+  return ops
+}
+const NPC_POS = [9, 1, 9]
+const NPC_NAME = "ショップ / 投票"
+
+// ----------------------------------------------------------------------------
+// 12. 自動建築 (!buildmap)
+// ----------------------------------------------------------------------------
+function region(base, size, h, plan) {
+  const s = size + 2
+  return { base, s, h: h + 2, plan, cells: new Uint8Array(s * s * (h + 2)), names: ["Air"], op: 0 }
+}
+function startBuild(s) {
+  if (build) return say(s, "すでに建築中です (" + buildPercent() + "%)", COL.gray)
+  if (M) return say(s, "試合中は建築できません。!stop で終了してください", COL.red)
+  build = {
+    by: s.id, phase: "plan", at: 0, placed: 0, skipped: 0, done: 0, total: 0, jobs: [], waitSince: 0,
+    regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan()), region(ap(0, 0, 0), SIZE, HEIGHT, arenaPlan())],
+  }
+  lobbyEndsAt = 0
+  holdAt(s, lp(...LOBBY_SPAWN))
+  sayAll("マップを建築しています。少し待ってください。", COL.gold)
+}
+const buildPercent = () => (build && build.total ? fl((build.done / build.total) * 100) : 0)
+
+// 1 段目: 設計図を配列に塗る
+function planStep() {
+  let budget = 9000
+  for (; build.at < build.regions.length; build.at++) {
+    const r = build.regions[build.at]
+    for (; r.op < r.plan.length; r.op++) {
+      if (budget <= 0) return
+      const [x1, y1, z1, x2, y2, z2, name] = r.plan[r.op]
+      let c = r.names.indexOf(name)
+      if (c < 0) c = r.names.push(name) - 1
+      for (let y = y1 + 1; y <= y2 + 1; y++) for (let z = z1 + 1; z <= z2 + 1; z++) {
+        const row = (y * r.s + z) * r.s
+        for (let x = x1 + 1; x <= x2 + 1; x++) r.cells[row + x] = c
+      }
+      budget -= (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1)
+    }
+  }
+  // 2 段目: チャンク (32 ブロック) ごとの作業に分ける
+  for (const r of build.regions) {
+    const lo = [r.base[0] - 1, r.base[1] - 1, r.base[2] - 1]
+    const hi = [lo[0] + r.s - 1, lo[1] + r.h - 1, lo[2] + r.s - 1]
+    const c = lo.map((v) => fl(v / 32))
+    for (let cy = c[1]; cy * 32 <= hi[1]; cy++) for (let cx = c[0]; cx * 32 <= hi[0]; cx++) for (let cz = c[2]; cz * 32 <= hi[2]; cz++) {
+      const a = [cx, cy, cz].map((v, i) => Math.max(lo[i], v * 32))
+      const b = [cx, cy, cz].map((v, i) => Math.min(hi[i], v * 32 + 31))
+      const n = (b[0] - a[0] + 1) * (b[1] - a[1] + 1) * (b[2] - a[2] + 1)
+      build.jobs.push({ r, lo, a, b, n, i: 0 })
+      build.total += n
+    }
+  }
+  build.phase = "place"
+}
+// 3 段目: 違っているマスだけ置く。読み込まれていないチャンクは後回しにする
+function placeStep() {
+  let put = CFG.buildPerTick
+  let scan = CFG.scanPerTick
+  let waits = 0
+  while (build.jobs.length && put > 0 && scan > 0 && waits < build.jobs.length) {
+    const j = build.jobs[0]
+    const w = j.b[0] - j.a[0] + 1, d = j.b[2] - j.a[2] + 1
+    if (!call("isBlockInLoadedChunk", j.a[0], j.a[1], j.a[2]) || !call("isBlockInLoadedChunk", j.b[0], j.b[1], j.b[2])) {
+      build.jobs.push(build.jobs.shift())
+      waits++
+      continue
+    }
+    build.waitSince = 0
+    for (; j.i < j.n && put > 0 && scan > 0; j.i++, scan--, build.done++) {
+      if ((scan & 63) === 0 && api.isNearInterrupt()) return
+      const x = j.a[0] + (j.i % w), z = j.a[2] + (fl(j.i / w) % d), y = j.a[1] + fl(j.i / (w * d))
+      const want = j.r.names[j.r.cells[((y - j.lo[1]) * j.r.s + z - j.lo[2]) * j.r.s + x - j.lo[0]]]
+      const have = call("getBlock", x, y, z)
+      if (have === want) continue
+      if (have === "Unloaded") break
+      call("setBlock", x, y, z, want)
+      build.placed++
+      put--
+    }
+    if (j.i >= j.n) build.jobs.shift()
+    else if (put > 0 && scan > 0) { build.jobs.push(build.jobs.shift()); waits++ }
+  }
+  if (!build.jobs.length) return finishBuild()
+  if (waits >= build.jobs.length) waitForChunk()
+}
+// 残りが全部未読み込みなら、実行者をその場所へ動かして読み込ませる。だめなら飛ばす
+function waitForChunk() {
+  const t = now()
+  if (!build.waitSince) { build.waitSince = t; build.moved = false; return }
+  const s = P[build.by]
+  const j = build.jobs[0]
+  if (t - build.waitSince > 1500 && s && !build.moved) {
+    build.moved = true
+    holdAt(s, [(j.a[0] + j.b[0]) / 2, j.b[1] + 3, (j.a[2] + j.b[2]) / 2])
+  }
+  if (t - build.waitSince > CFG.chunkWaitMs) {
+    build.jobs.shift()
+    build.skipped += j.n - j.i
+    build.done += j.n - j.i
+    build.waitSince = 0
+  }
+}
+function finishBuild() {
+  const b = build
+  build = null
+  const by = P[b.by]
+  if (b.skipped) {
+    if (by) {
+      release(by)
+      say(by, "一部のチャンクが読み込まれず、" + b.skipped + " マスを飛ばしました。もう一度 !buildmap を実行してください。", COL.red)
+    }
+  } else {
+    mapReady = true
+    call("setLobbyDbValue", "pta_map", mapKey())
+    sayAll("マップ完成! (" + b.placed + " ブロックを設置)", COL.green)
+  }
+  removeNpc()
+  if (mapReady) for (const s of all()) enterLobby(s)
+}
+const mapKey = () => [MAP_VERSION, CFG.arena.x, CFG.arena.y, CFG.arena.z, CFG.lobby.dx, CFG.lobby.dy, CFG.lobby.dz].join(",")
+
+// 建築済みかどうか。保存した印が無くても、ロビーの床があれば建築済みとみなす
+function checkMap() {
+  if (mapReady || build) return
+  const before = mapReady
+  mapReady = guard("map", () => api.getLobbyDbValue("pta_map") === mapKey(), false)
+  if (!mapReady) {
+    const a = lp(LOBBY_SPAWN[0], -1, LOBBY_SPAWN[2])
+    if (call("isBlockInLoadedChunk", fl(a[0]), a[1], fl(a[2])) && call("getBlock", fl(a[0]), a[1], fl(a[2])) === "White Concrete") mapReady = true
+  }
+  if (mapReady && before !== null) for (const s of all()) enterLobby(s)
+}
+
+// 建築済みの印があるのに床が無い (ワールドを作り直した等)。全員を元の場所へ戻す
+function mapLost() {
+  mapReady = false
+  call("setLobbyDbValue", "pta_map", "")
+  for (const s of all()) {
+    s.ready = false
+    if (!s.hold) continue
+    release(s)
+    teleport(s, s.joinPos)
+    if (isAdmin(s)) say(s, "マップが見つかりません。!buildmap を実行してください。", COL.gold)
+  }
+}
+
+// --- NPC ---
+function removeNpc() {
+  const p = lp(...NPC_POS)
+  const near = call("getEntitiesInRect", [p[0] - 2, p[1] - 2, p[2] - 2], [p[0] + 2, p[1] + 3, p[2] + 2]) || []
+  for (const e of near) if (!P[e] && call("getEntityName", e) === NPC_NAME) call("deleteMeshEntity", e)
+  npcId = null
+}
+function ensureNpc() {
+  if (npcId || !mapReady || build) return
+  const p = lp(...NPC_POS)
+  if (!call("isBlockInLoadedChunk", fl(p[0]), p[1], fl(p[2]))) return
+  removeNpc()   // コードを読み込み直したときに残った古い NPC を消す
+  const e = call("attemptCreateMeshEntity", "Person", { size: 1, pose: "standing", textures: { head: "trader_black" } }, NPC_NAME)
+  if (!e) return
+  npcId = e
+  call("setPosition", e, p[0], p[1], p[2])
+  call("setTargetedPlayerSettingForEveryone", e, "canAttack", false, true)
+  call("setTargetedPlayerSettingForEveryone", e, "interactable", true, true)
+  call("setTargetedPlayerSettingForEveryone", e, "interactionPrompt", "Kitを買う / モードに投票", true)
+}
+
+// ----------------------------------------------------------------------------
+// 13. 入退室と毎 tick の処理
+// ----------------------------------------------------------------------------
+function addPlayer(id) {
+  if (P[id]) return
+  const s = newPlayer(id)
+  s.joinPos = s.pos.slice()
+  P[id] = s
+  loadPlayer(s)
+  if (mapReady === null) checkMap()
+  call("setClientOption", id, "lobbyLeaderboardInfo", {
+    name: { displayName: "名前", sortPriority: 0 }, role: { displayName: "役割", sortPriority: 1 }, kit: { displayName: "Kit", sortPriority: 2 },
+    coins: { displayName: "コイン", sortPriority: 3 }, wins: { displayName: "勝利", sortPriority: 4 }, tags: { displayName: "タッチ", sortPriority: 5 },
+  })
+  // 攻撃をタッチとして受け取るため、お互いを攻撃できるようにする (ダメージは無効)
+  call("setTargetedPlayerSettingForEveryone", id, "canAttack", true, true)
+  call("setEveryoneSettingForPlayer", id, "canAttack", true, true)
+  // 途中でコードを読み込み直したときに残っている効果と飾りを消す
+  for (const e of ["Speed", "Slowness", "Invisible"]) call("removeEffect", id, e)
+  for (const n of ["HeadMesh", "TorsoNode"]) call("updateEntityNodeMeshAttachment", id, n, null)
+  call("setCurrency", id, "coins", { amount: s.coins, icon: "coins", iconColour: "gold", persistent: false })
+  call("configureShopCategoryForPlayer", id, "kit", { customTitle: "Kit", autoSelectCategory: true, sortPriority: 2 })
+  call("configureShopCategoryForPlayer", id, "vote", { customTitle: "モード投票", sortPriority: 1 })
+  enterLobby(s)
+  if (mapReady) say(s, "PARKOUR TAG ARENA へようこそ。中央のNPCでKitとモードを選べます。", COL.gold)
+  else if (isAdmin(s)) say(s, "マップが未建築です。!buildmap を実行してください。", COL.gold)
+}
+function removePlayer(id) {
+  const s = P[id]
+  if (!s) return
+  savePlayer(s)
+  delete P[id]
+  if (votes[id]) { delete votes[id]; for (const o of all()) refreshVoteShop(o) }
+  leaveMatch(s)
+}
+
+function everySecond() {
+  const ids = call("getPlayerIds") || []
+  for (const id of ids) guard("add", () => addPlayer(id))
+  for (const id in P) if (ids.indexOf(id) < 0) guard("remove", () => removePlayer(id))
+  checkMap()
+  guard("npc", ensureNpc)
+  if (M) guard("matchSecond", matchSecond)
+  else guard("lobbySecond", lobbySecond)
+  for (const s of all()) {
+    if (!s.inMatch) guard("keep", () => keepInLobby(s))
+    guard("hud", () => updateHud(s))
+    guard("save", () => savePlayer(s))
+  }
+}
+
+tick = () => {
+  guard("tick", () => {
+    clock = api.now()
+    tickN++
+    for (const s of all()) {
+      const p = call("getPosition", s.id)
+      if (p) s.pos = p
+      if (s.hold) keepHold(s)
+      else if (s.role === "frozen" && s.anchor) keepFrozen(s)
+      syncMove(s)
+    }
+    runTasks()
+    if (build) guard("build", build.phase === "plan" ? planStep : placeStep)
+    if (temps.length) guard("temps", tickTemps)
+    if (M) guard("match", matchTick)
+    if (now() >= nextSecAt) { nextSecAt = now() + 1000; everySecond() } else {
+      for (const s of all()) if (s.hudDirty || (s.flashUntil && s.flashUntil < now())) {
+        if (s.flashUntil < now()) s.flashUntil = 0
+        guard("hud", () => updateHud(s))
+      }
+    }
+  })
+}
+
+// ----------------------------------------------------------------------------
+// 14. イベント
+// ----------------------------------------------------------------------------
+onPlayerJoin = (id) => { guard("join", () => addPlayer(id)) }
+onPlayerLeave = (id) => { guard("leave", () => removePlayer(id)) }
+
+// 攻撃 = タッチ。ダメージとノックバックは常に無効
+onPlayerDamagingOtherPlayer = (attacker, victim) => {
+  guard("hit", () => tryTouch(P[attacker], P[victim], "hit"))
+  return "preventDamage"
+}
+onPlayerReceivingKnockback = () => 0
+
+// 落下で体力が尽きても死なせず、短い足止めだけにする
+onAttemptKillPlayer = (id) => {
+  guard("kill", () => {
+    const s = P[id]
+    if (!s) return
+    call("setHealth", id, 100)
+    if (playing(s)) { slow(s, 0.5, 1500); big(s, "着地失敗!", COL.red, 32); sound(s, "fallsmall", 0.8, 0.8) }
+  })
+  return "preventDeath"
+}
+onRespawnRequest = () => (mapReady ? lp(...LOBBY_SPAWN) : undefined)
+
+function rightClick(id, target) {
+  const s = P[id]
+  if (!s) return
+  if (s.inMatch) return useAbility(s, call("getSelectedInventorySlotI", id) === 1 ? "sub" : "main")
+  if (!mapReady) return
+  if (target && target === npcId) return openShop(s, "kit")
+  const slot = call("getSelectedInventorySlotI", id)
+  if (slot === 0) openShop(s, "kit")
+  if (slot === 1) openShop(s, "vote")
+}
+onPlayerAltAction = (id, x, y, z, block, target) => { guard("alt", () => rightClick(id, target)) }
+onPlayerClick = (id, wasAlt, x, y, z, block, target) => { if (wasAlt) guard("click", () => rightClick(id, target)) }
+onPlayerPressedButton = (id, button) => {
+  guard("button", () => { if (P[id] && P[id].inMatch && (button === "main" || button === "sub")) useAbility(P[id], button) })
+}
+onPlayerJump = (id) => {
+  guard("jump", () => { const s = P[id]; if (playing(s) && s.mKit === "ninja" && s.role !== "frozen" && !s.hold) ninjaJump(s) })
+}
+onBlockStandStart = (id, x, y, z, block) => {
+  if (block !== "Block of Emerald") return
+  guard("stand", () => {
+    const s = P[id]
+    if (playing(s) && temps.some((g) => g.kind === "pad" && g.cells.some((c) => c[0] === x && c[1] === y && c[2] === z))) bounce(s)
+  })
+}
+
+onPlayerBoughtShopItem = (id, category, item) => {
+  guard("shop", () => {
+    const s = P[id]
+    if (!s) return
+    if (category === "kit") chooseKit(s, item)
+    if (category === "vote") vote(s, item)
+  })
+}
+
+// ブロックの変更は、試合外で creative の管理者だけに許可する
+onPlayerAttemptChangeBlock = (id) => {
+  const ok = guard("change", () => !!P[id] && isBuilder(P[id]), false)
+  if (!ok) return "preventChange"
+}
+onPlayerDropItem = (id) => {
+  if (mapReady) return "preventDrop"
+}
+onEntityDeleted = (id) => { if (id === npcId) npcId = null }
+doPeriodicSave = () => { for (const s of all()) savePlayer(s) }
+onClose = () => { for (const s of all()) savePlayer(s) }
+
+// ----------------------------------------------------------------------------
+// 15. コマンド
+// ----------------------------------------------------------------------------
+const findMode = (w) => MODE_KEYS.filter((k, i) => k === w || MODES[k].name === w || String(i + 1) === w)[0]
+const findKit = (w) => KIT_KEYS.filter((k) => k === w || KITS[k].name === w)[0]
+
+const COMMANDS = {
+  help(s) {
+    say(s, "!shop  Kitショップ   !vote <モード>  投票   !kit <Kit>  装備   !stats  記録   !afk  休憩の切り替え", COL.gray)
+    say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + MODES[k].name).join("  "), COL.gray)
+    if (isAdmin(s)) say(s, "管理者: !buildmap  !start [モード]  !stop  !coins [名前] <数>  !debug", COL.gold)
+  },
+  shop(s) { openShop(s, "kit") },
+  vote(s, a) {
+    const key = findMode(a[0])
+    if (key) vote(s, key)
+    else openShop(s, "vote")
+  },
+  kit(s, a) {
+    const key = findKit(a[0])
+    if (!key) say(s, "Kit: " + KIT_KEYS.map((k) => k + "=" + KITS[k].name).join("  "), COL.gray)
+    else chooseKit(s, key)
+  },
+  stats(s) { say(s, "コイン " + s.coins + "   勝利 " + s.wins + "   タッチ " + s.tags + "   Kit " + s.kits.length + "/" + KIT_KEYS.length, COL.gold) },
+  afk(s) {
+    s.afk = !s.afk
+    s.hudDirty = true
+    if (!s.inMatch) applyLook(s)
+    say(s, s.afk ? "休憩中にしました。次の試合には参加しません" : "休憩を終わりました", COL.gray)
+  },
+}
+const ADMIN_COMMANDS = {
+  buildmap(s) { startBuild(s) },
+  start(s, a) {
+    if (M) return say(s, "すでに試合中です", COL.red)
+    if (!mapReady || build) return say(s, "先に !buildmap でマップを作ってください", COL.red)
+    const key = a[0] ? findMode(a[0]) : decideMode()
+    if (!key) return say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + k).join("  "), COL.red)
+    if (!startMatch(key)) say(s, "参加できるプレイヤーがいません", COL.red)
+  },
+  stop(s) {
+    if (!M) return say(s, "試合中ではありません", COL.red)
+    sayAll("管理者が試合を中止しました", COL.gray)
+    closeMatch()
+  },
+  coins(s, a) {
+    const n = fl(Number(a[a.length - 1]))
+    const name = a.slice(0, -1).join(" ")
+    const to = name ? all().filter((o) => o.name.toLowerCase() === name.toLowerCase())[0] : s
+    if (!a.length || !isFinite(n)) return say(s, "使い方: !coins [名前] <数>", COL.red)
+    if (!to) return say(s, name + " はいません", COL.red)
+    addCoins(to, n)
+    savePlayer(to)
+    say(s, to.name + " のコイン: " + to.coins, COL.gold)
+  },
+  debug(s) {
+    say(s, "map=" + mapReady + " match=" + (M ? M.mode + "/" + M.phase : "-") + " players=" + all().length + " tasks=" + tasks.length + " temps=" + temps.length + " errors=" + errCount, COL.gray)
+    for (const e of errs.slice(-5)) say(s, e, COL.red)
+  },
+}
+onPlayerChat = (id, message) => {
+  const s = P[id]
+  const m = String(message).trim()
+  if (!s || (m[0] !== "!" && m[0] !== "！")) return
+  guard("command", () => {
+    const a = m.slice(1).trim().split(/\s+/)
+    const name = a.shift().toLowerCase()
+    if (Object.prototype.hasOwnProperty.call(COMMANDS, name)) return COMMANDS[name](s, a)
+    if (Object.prototype.hasOwnProperty.call(ADMIN_COMMANDS, name)) {
+      return isAdmin(s) ? ADMIN_COMMANDS[name](s, a) : say(s, "管理者だけが使えるコマンドです", COL.red)
+    }
+    say(s, "!help でコマンド一覧を表示します", COL.gray)
+  })
+  return false
+}
