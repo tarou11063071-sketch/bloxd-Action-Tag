@@ -1133,11 +1133,18 @@ test("新しいKit: グライダー・ファントム・サンダー", () => {
   console.log("    上昇気流の高さ: " + top.toFixed(1))
   assert.ok(top > 10, "上昇気流 " + top)
   const x = r.p.pos[0], y = r.p.pos[1]
-  r.s.tapJump(r.me)
+  act(r.s, r.me, 0)
   r.s.secs(2)
   assert.ok(r.p.pos[0] - x > 22 && r.p.pos[1] > y - 4, "滑空しない " + [r.p.pos[0] - x, r.p.pos[1] - y])
   r.s.secs(4)
   assert.ok(r.p.ground && r.p.hp === 100)
+  clean(r.s)
+  // 地上からもそのまま飛び立てる
+  r = ability("glider", 0, [3.5, 0, 36.5], [1, 0, 0])
+  assert.ok(r.p.pos[1] < 120.6)
+  r.s.secs(1.5)
+  console.log("    地上からの滑空 1.5秒: 前へ " + (r.p.pos[0] - r.from[0]).toFixed(1) + "  高さ " + (r.p.pos[1] - 120).toFixed(1))
+  assert.ok(r.p.pos[0] - r.from[0] > 20 && r.p.pos[1] > 124, "地上から滑空しない")
   clean(r.s)
   // 2枚壁 (x = 17) を通り抜ける。外の壁は通り抜けない
   r = ability("phantom", 0, [15.5, 0, 7.5], [1, 0, 0])
@@ -1156,9 +1163,17 @@ test("新しいKit: グライダー・ファントム・サンダー", () => {
   r = ability("thunder", 1, [10.5, 0, 36.5], [1, 0, 0], { before: (s, me, ot) => { put(s, role(s, "oni")[0], 18.5, 0, 36.5); put(s, ot.find((i) => st(s, i, "role") === "runner"), 4.5, 0, 3.5) } })
   r.s.step()
   assert.ok(r.s.players[role(r.s, "oni")[0]].opts.speedMultiplier <= 0.16 * RUN)
-  r.s.airJump(r.me)
-  r.s.step(10)
+  act(r.s, r.me, 0)
+  r.s.step(5)
+  assert.ok(!r.p.ground && r.p.pos[1] > 121, "地上から跳び上がらない")
+  r.s.step(12)
   assert.ok(r.p.ground && r.p.opts.speedMultiplier >= 1.55 * RUN && r.p.hp === 100, "着地で加速しない")
+  // 空中で使うとすぐ落ちる
+  r.s.secs(5)
+  put(r.s, r.me, 10.5, 12, 36.5); r.s.step(2)
+  act(r.s, r.me, 0)
+  r.s.step(11)
+  assert.ok(r.p.ground && r.p.pos[1] < 120.1 && r.p.opts.speedMultiplier >= 1.55 * RUN && r.p.hp === 100, "空中から急降下しない " + r.p.pos)
   clean(r.s)
 })
 
@@ -1254,7 +1269,7 @@ test("操作感: フックの狙い補助・照準の表示・途中で切り離
 })
 
 test("Kit の分類: アイテム型はアイテムだけ、常時型は空中ジャンプだけで通常能力が出る", () => {
-  const main = { spider: "Copper Wire", teleporter: "Moonstone", chrono: "Wood Clock", engineer: "Machine Parts", frost: "Ice", guardian: "Iron Bar", magnet: "Rubellite" }
+  const main = { spider: "Copper Wire", teleporter: "Moonstone", chrono: "Wood Clock", engineer: "Machine Parts", frost: "Ice", guardian: "Iron Bar", magnet: "Rubellite", glider: "Diamond Fragment", phantom: "Amethite", thunder: "Gold Bar" }
   for (const kit of KITS14) {
     const { s, ids } = match(3, "infection", { kit })
     spread(s, ids)

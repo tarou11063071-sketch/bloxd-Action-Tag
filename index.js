@@ -266,22 +266,22 @@ const KITS = {
     main: { name: "マグネット・ダッシュ", item: "Rubellite", cd: 4000, text: "見ている相手や仲間へ一気に飛び、2.5秒加速 (26ブロック)", use: useMagnetDash },
     sub: { name: "磁場", item: "Rubellite Fragment", cd: 13000, text: "周囲13ブロックの敵を、追う側なら引き寄せ、逃げる側なら押し返す。さらに1.5秒スロー", use: useField },
   },
-  // --- 常時型 ---
   glider: {
     name: "グライダー", price: 250, color: COL.white, icon: "Diamond Fragment", passive: "落下ダメージ無効", noFall: true,
-    main: { name: "グライド", item: "Diamond Fragment", cd: 0, air: 1, text: "4秒間、見ている向きへ速く滑空する", use: useGlide },
+    main: { name: "グライド", item: "Diamond Fragment", cd: 5000, text: "地上でも空中でも飛び立ち、4秒間、見ている向きへ速く滑空する", use: useGlide },
     sub: { name: "上昇気流", item: "Leather", cd: 11000, text: "自分と周囲8ブロックの仲間をとても高く打ち上げ、4秒加速", use: useUpdraft },
   },
   phantom: {
     name: "ファントム", price: 300, color: COL.purple, icon: "Amethite", passive: "なし",
-    main: { name: "すり抜けダッシュ", item: "Amethite", cd: 0, air: 1, text: "前へ鋭く突進。目の前に壁があれば厚さ7ブロックまで通り抜ける", use: usePhase },
+    main: { name: "すり抜けダッシュ", item: "Amethite", cd: 3000, text: "前へ鋭く突進。目の前に壁があれば厚さ7ブロックまで通り抜ける", use: usePhase },
     sub: { name: "分身", item: "Amethite Fragment", cd: 14000, text: "分身を8体残し、自分は3秒 透明になって加速", use: useDecoys },
   },
   thunder: {
     name: "サンダー", price: 300, color: COL.gold, icon: "Gold Bar", passive: "落下ダメージ無効", noFall: true,
-    main: { name: "急降下", item: "Gold Bar", cd: 0, air: 1, text: "真下へ急降下。着地すると4秒大きく加速し、周囲6ブロックの敵を2秒 スロー", use: useDive },
+    main: { name: "急降下", item: "Gold Bar", cd: 4500, text: "真下へ急降下 (地上なら跳び上がってから)。着地すると4秒大きく加速し、周囲6ブロックの敵を2秒 スロー", use: useDive },
     sub: { name: "落雷", item: "Gold Fragment", cd: 13000, text: "見ている敵とその周囲5ブロックの敵を2.5秒 強スロー (26ブロック)", use: useBolt },
   },
+  // --- 常時型 ---
   runner: {
     name: "ランナー", price: 0, color: COL.green, icon: "Raw Voltite", passive: "移動が少し速い", speed: 1.06,
     main: { name: "エアダッシュ", item: "Raw Voltite", cd: 0, air: 1, text: "見ている向きへ高速突進", use: useDash },
@@ -1165,7 +1165,8 @@ function tickAir(s) {
   // 上に 2 段以上続く列は、足場ではなく密着している壁
   if (st && st.some((b) => !solid(b[0], b[1] + 1, b[2]) || !solid(b[0], b[1] + 2, b[2]))) {
     if (s.dive) diveLand(s)
-    Object.assign(s, freshAir())
+    const f = t - s.flungAt < 250 ? { floatUntil: s.floatUntil } : null   // 地上から飛び立った直後は、まだ立っていると返ることがある
+    Object.assign(s, freshAir(), f, f && { flungAt: s.flungAt })
     return allowJump(s)
   }
   if (t < s.floatUntil && s.floatId === s.flingId && s.role !== "frozen" && !s.hold && tickN % 2 === 0) glideStep(s)
@@ -1576,7 +1577,7 @@ function useField(s) {
 // --- グライダー ---
 function useGlide(s, d) {
   const f = flat(d)
-  fling(s, [f[0] * 21, 10, f[2] * 21], 1, 4000)
+  fling(s, [f[0] * 21, onGround(s) ? 17 : 10, f[2] * 21], 1, 4000)   // 地上からは高く飛び立つ
   s.floatId = s.flingId   // ほかの力で飛ばされたら滑空をやめる
   s.floatUntil = now() + 4000
   ring(s.pos, 0.9, [235, 245, 255], "glint", 0.5)
@@ -1641,8 +1642,14 @@ function useDecoys(s) {
 // --- サンダー ---
 function useDive(s, d) {
   const f = flat(d)
-  fling(s, [f[0] * 9, -28, f[2] * 9], 0, 200)
-  s.dive = now()
+  const drop = () => {
+    fling(s, [f[0] * 9, -28, f[2] * 9], 0, 200)
+    s.dive = now()
+  }
+  if (onGround(s)) {
+    fling(s, [f[0] * 12, 15, f[2] * 12], 1, 350)
+    laterFor(s, 350, () => { if (playing(s) && s.role !== "frozen" && !s.hold) drop() })
+  } else drop()
   trail(s, 800, "z-particle", [255, 230, 90], 0.5)
   soundAt(s.pos, "sweep6", 0.8, 0.8)
   return true
