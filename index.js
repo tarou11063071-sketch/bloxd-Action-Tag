@@ -2365,7 +2365,7 @@ const NPCS = [
 // ----------------------------------------------------------------------------
 function region(base, size, h, plan) {
   const s = size + 2
-  return { base, s, h: h + 2, plan, cells: new Uint8Array(s * s * (h + 2)), names: ["Air"], op: 0 }
+  return { base, s, h: h + 2, plan, cells: new Array(s * s * (h + 2)).fill(0), names: ["Air"], op: 0 }
 }
 function startBuild(s) {
   if (build) return say(s, "すでに建築中です (" + buildPercent() + "%)", COL.gray)

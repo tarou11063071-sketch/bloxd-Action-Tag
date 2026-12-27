@@ -74,7 +74,7 @@ test("貼り付け用の world-code.js が最新で、長すぎない", () => {
   const out = read("world-code.js")
   const hash = require("crypto").createHash("sha256").update(read("index.js")).digest("hex").slice(0, 12)
   assert.ok(out.includes("(" + hash + ")"), "index.js を変えたら node build.js を実行する")
-  assert.ok(out.length < 90000, "長すぎる " + out.length)   // 約 95900 文字で切れた例がある
+  assert.ok(out.length < 90000, "長すぎる " + out.length)   // 長いほど貼り付けに失敗しやすいので、短く保つ
 })
 
 test("建築: 完成・上限・ロビー到着", () => {

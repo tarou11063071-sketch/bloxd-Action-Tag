@@ -10,6 +10,7 @@ const SETS = {}
 for (const k in NAMES) SETS[k] = new Set(NAMES[k])
 const SRC = fs.readFileSync(path.join(__dirname, "..", process.env.FILE || "index.js"), "utf8")
 const DT = 0.05
+const BASIC = ["globalThis", "undefined", "NaN", "Infinity", "isFinite", "Object", "Array", "String", "Number", "Boolean", "Math", "JSON", "console", "Error", "RegExp", "Function"]
 const MAX_ARG = 1400   // 実機は約 1500 バイトを超える引数で止まる
 const SOFT = new Set(["Air", "Yellow Carpet", "Strong Jump Pad"])
 
@@ -42,7 +43,9 @@ class Sim {
 
   load() {
     const api = this.makeApi()
-    this.ctx = vm.createContext({ console, Math, JSON, Object, Array, String, Number, Uint8Array, isFinite, Infinity })
+    this.ctx = vm.createContext({ console, Math, JSON, Object, Array, String, Number, isFinite, Infinity })
+    // World Code のエンジンに無い機能 (Uint8Array など) を使ったら失敗するように、基本の物だけ残す
+    vm.runInContext("for (const k of Object.getOwnPropertyNames(globalThis)) if (!" + JSON.stringify(BASIC) + ".includes(k)) delete globalThis[k]", this.ctx)
     this.ctx.api = new Proxy({}, {
       get: (_, name) => {
         if (name === "ownerDbId") return this.owner
