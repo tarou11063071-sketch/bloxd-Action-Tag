@@ -20,7 +20,7 @@ const CFG = {
   shaft: { dx: 43, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
   practice: { dx: 66, dy: 5, dz: 34 }, // 練習部屋
   // 天井の高さ (床から)。変更したら !buildmap をもう一度実行する。足場より低くはならない
-  ceiling: { tower: 34, box: 26, shaft: 38, practice: 26, lobby: 16 },
+  ceiling: { tower: 22, box: 14, shaft: 26, practice: 26, lobby: 8 },
 
   // --- 進行 ---
   minPlayers: 2,
@@ -63,7 +63,7 @@ const CFG = {
 // ロビーの内部はこの大きさに合わせて設計してある (変更不可)
 const LOBBY = 22
 const LOBBY_H = Math.max(8, CFG.ceiling.lobby)
-const MAP_VERSION = 4
+const MAP_VERSION = 5
 
 const COL = {
   white: "#ffffff", gray: "#aab4c2", gold: "#ffd34d", red: "#ff4d4d", orange: "#ff9a3d",
@@ -2396,7 +2396,7 @@ function practicePlan() {
 
 // --- ロビー (中央に Kit ショップ、左右に投票と練習部屋の案内役) ---
 // 到着地点の床。checkMap が建築済みかどうかの目印に使うので、マップの版を上げたら色も変える
-const SPAWN_BLOCK = "Magenta Neon"
+const SPAWN_BLOCK = "Orange Neon"
 
 function lobbyPlan() {
   const ops = []
@@ -2444,17 +2444,30 @@ const NPCS = [
 // ----------------------------------------------------------------------------
 // 12. 自動建築 (!buildmap)
 // ----------------------------------------------------------------------------
-function region(base, size, h, plan) {
+// 前に建てた天井の高さ (CFG.ceiling と同じ形)。同じ場所に建てた記録が無ければ空
+function oldCeiling() {
+  const old = String(call("getLobbyDbValue", "pta_map") || "").split(",")
+  const cur = mapKey().split(",")
+  const keys = Object.keys(CFG.ceiling)
+  const n = cur.length - keys.length
+  const out = {}
+  if (old.length === cur.length && old.slice(1, n).join() === cur.slice(1, n).join()) keys.forEach((k, i) => { out[k] = Number(old[n + i]) || 0 })
+  return out
+}
+// was = 前の天井の高さ。今より高ければ、余った壁と天井をその高さまで空気に戻す
+function region(base, size, h, plan, was) {
   const s = size + 2
-  return { base, s, h: h + 2, plan, cells: new Array(s * s * (h + 2)).fill(0), names: ["Air"], op: 0 }
+  const top = Math.max(h, was || 0) + 2
+  return { base, s, h: top, plan, cells: new Array(s * s * top).fill(0), names: ["Air"], op: 0 }
 }
 function startBuild(s) {
   if (build) return say(s, "すでに建築中です (" + buildPercent() + "%)", COL.gray)
   if (M) return say(s, "試合中は建築できません。!stop で終了してください", COL.red)
+  const was = oldCeiling()
   build = {
     by: s.id, phase: "plan", at: 0, placed: 0, skipped: 0, done: 0, total: 0, jobs: [], waitSince: 0,
-    regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan()), ...STAGE_KEYS.map((k) => region(at(STAGES[k].at, 0, 0, 0), STAGES[k].size, STAGES[k].height, STAGES[k].plan())),
-      region(at(ROOM.at, 0, 0, 0), ROOM.size, ROOM.height, practicePlan())],
+    regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan(), was.lobby), ...STAGE_KEYS.map((k) => region(at(STAGES[k].at, 0, 0, 0), STAGES[k].size, STAGES[k].height, STAGES[k].plan(), was[k])),
+      region(at(ROOM.at, 0, 0, 0), ROOM.size, ROOM.height, practicePlan(), was.practice)],
   }
   lobbyEndsAt = 0
   for (const o of trainees()) enterLobby(o)

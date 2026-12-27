@@ -105,6 +105,31 @@ test("建築: 遠いチャンクは待って読み込み、壊れた所は修復
   assert.strictEqual(s.world.size, w.size)
 })
 
+test("建築: 天井を低くしたら、前の壁と天井が残らない。別の場所の記録では消さない", () => {
+  const { world: w, lobbyDb } = world()
+  const before = new Map(w)
+  // 前に高く建てた壁と天井の代わりに、余った場所へ置いておく
+  const tall = (key) => {
+    const p = key.split(","); p.splice(-5, 5, 34, 26, 38, 26, 16); p[0] = 4
+    return p.join(",")
+  }
+  const left = ["-1,150,-1", "20,154,20", "66,151,8", "50,158,40", "50,146,20"]
+  for (const [move, want] of [[false, 0], [true, left.length]]) {
+    const s = new Sim({ world: new Map(w), lobbyDb: { ...lobbyDb, pta_map: tall(lobbyDb.pta_map) }, owner: "db_P1" })
+    if (move) s.lobbyDb.pta_map = s.lobbyDb.pta_map.replace(/^4,0,/, "4,500,")
+    for (const k of left) s.world.set(k, "White Concrete")
+    s.world.set("20,155,20", "Dirt")   // 前の天井より上は触らない
+    const a = s.join("P1")
+    s.step(5)
+    s.say(a, "!buildmap")
+    s.until(() => s.eval("build") === null, 200, "建築")
+    assert.strictEqual(left.filter((k) => s.world.has(k) && s.world.get(k) !== "Air").length, want)
+    assert.strictEqual(s.world.get("20,155,20"), "Dirt")
+    for (const [k, v] of before) assert.strictEqual(s.world.get(k), v, k)
+    clean(s)
+  }
+})
+
 test("建築: 読み込めないチャンクは飛ばして報告", () => {
   const s = new Sim({ owner: "db_Owner" })
   const real = s.loaded.bind(s)

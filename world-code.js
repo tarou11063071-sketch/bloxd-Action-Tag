@@ -20,7 +20,7 @@ const CFG = {
   shaft: { dx: 43, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
   practice: { dx: 66, dy: 5, dz: 34 }, // 練習部屋
   // 天井の高さ (床から)。変更したら !buildmap をもう一度実行する。足場より低くはならない
-  ceiling: { tower: 34, box: 26, shaft: 38, practice: 26, lobby: 16 },
+  ceiling: { tower: 22, box: 14, shaft: 26, practice: 26, lobby: 8 },
 
   // --- 進行 ---
   minPlayers: 2,
@@ -59,8 +59,8 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (f1c2b19ddd2b)。直すときは index.js を変えて node build.js を実行する
-const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=4;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
+// ここから下は index.js を短くしたもの (3f0bb50c03ed)。直すときは index.js を変えて node build.js を実行する
+const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=5;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
 ;hitFx(t.pos,"redFirecrackerLarge","horrorAccent1",.8,1.2);tellOthers([e,t],t.name+" が鬼になった",COL.red);if(!withRole("runner").length)this.oniWin()},timeUp(){
@@ -439,7 +439,7 @@ l(8,0,8,10,17,10,"White Concrete");a(l,7,7,11,11,8,"White Concrete","Purple Neon
 ;t(8,-1,6,15,-1,13,"Gray Concrete");t(1,0,8,1,8,13,"Purple Concrete");t(6,0,8,6,8,13,"Purple Concrete");t(1,8,8,1,8,13,"Purple Neon");t(6,8,8,6,8,13,"Purple Neon")
 ;o(t,1,14,6,17,8,"Purple Concrete","Purple Neon");o(t,19,3,22,6,4,"Red Concrete","Red Neon");o(t,19,9,22,12,7,"Red Concrete","Red Neon");o(t,19,15,22,18,10,"Red Concrete","Red Neon")
 ;t(1,0,3,2,0,4,"Yellow Concrete");t(1,0,1,2,1,2,"Yellow Concrete");t(5,2,1,6,2,2,"Yellow Neon");t(9,3,1,10,3,2,"Yellow Neon");t(13,4,1,14,4,2,"Yellow Neon");t(17,4,1,18,4,2,"Yellow Neon")
-;t(17,0,20,17,0,20,"Strong Jump Pad");return e}const SPAWN_BLOCK="Magenta Neon";function lobbyPlan(){const e=[];const t=(...t)=>e.push(t);const o=LOBBY;t(-1,-1,-1,o,LOBBY_H,o,"Glass")
+;t(17,0,20,17,0,20,"Strong Jump Pad");return e}const SPAWN_BLOCK="Orange Neon";function lobbyPlan(){const e=[];const t=(...t)=>e.push(t);const o=LOBBY;t(-1,-1,-1,o,LOBBY_H,o,"Glass")
 ;t(-1,-1,-1,o,0,o,"White Concrete");t(0,0,0,o-1,LOBBY_H-1,o-1,"Air");for(const e of[-1,o])for(const n of[-1,o])t(e,0,n,e,LOBBY_H,n,"White Concrete");for(const e of[7,14]){
 t(e,LOBBY_H,-1,e,LOBBY_H,o,"White Concrete");t(-1,LOBBY_H,e,o,LOBBY_H,e,"White Concrete")}for(const e of[0,o-1])for(const n of[0,o-1]){t(e,0,n,e,LOBBY_H-1,n,"White Concrete")
 ;t(e,3,n,e,3,n,"Cyan Neon")}t(0,-1,0,o-1,-1,o-1,"Cyan Neon");t(1,-1,1,o-2,-1,o-2,"White Concrete");t(3,-1,10,18,-1,11,"Gray Concrete");t(6,-1,5,15,-1,14,"Gray Concrete")
@@ -447,10 +447,12 @@ t(e,LOBBY_H,-1,e,LOBBY_H,o,"White Concrete");t(-1,LOBBY_H,e,o,LOBBY_H,e,"White C
 t(e,0,9,e+3,0,12,n+" Neon");t(e+1,0,10,e+2,0,11,n+" Concrete");const i=e<10?0:o-1;t(i,0,8,i,4,13,n+" Concrete");t(i,1,9,i,3,12,n+" Neon")}t(4,0,0,5,0,1,"Lime Concrete")
 ;t(7,0,0,8,1,1,"Yellow Concrete");t(10,0,0,11,2,1,"Orange Concrete");t(13,3,0,20,3,1,"Red Neon");t(14,3,0,19,3,0,"Red Concrete");return e}const NPCS=[{key:"kit",name:"Kitショップ",p:[11,1,11],
 prompt:"Kitと称号を見る",head:"trader_black",color:COL.gold,page:"kit"},{key:"vote",name:"投票所",p:[3,1,11],prompt:"モードとステージに投票",head:"trader",color:COL.blue,page:"mode"},{key:"practice",name:"練習部屋",
-p:[19,1,11],prompt:"練習部屋に入る",head:"trader_blue",color:COL.green,run:e=>enterPractice(e)}];function region(e,t,o,n){const i=t+2;return{base:e,s:i,h:o+2,plan:n,cells:new Array(i*i*(o+2)).fill(0),
-names:["Air"],op:0}}function startBuild(e){if(build)return say(e,"すでに建築中です ("+buildPercent()+"%)",COL.gray);if(M)return say(e,"試合中は建築できません。!stop で終了してください",COL.red);build={by:e.id,phase:"plan",at:0,
+p:[19,1,11],prompt:"練習部屋に入る",head:"trader_blue",color:COL.green,run:e=>enterPractice(e)}];function oldCeiling(){const e=String(call("getLobbyDbValue","pta_map")||"").split(",")
+;const t=mapKey().split(",");const o=Object.keys(CFG.ceiling);const n=t.length-o.length;const i={};if(e.length===t.length&&e.slice(1,n).join()===t.slice(1,n).join())o.forEach((t,o)=>{
+i[t]=Number(e[n+o])||0});return i}function region(e,t,o,n,i){const r=t+2;const s=Math.max(o,i||0)+2;return{base:e,s:r,h:s,plan:n,cells:new Array(r*r*s).fill(0),names:["Air"],op:0}}
+function startBuild(e){if(build)return say(e,"すでに建築中です ("+buildPercent()+"%)",COL.gray);if(M)return say(e,"試合中は建築できません。!stop で終了してください",COL.red);const t=oldCeiling();build={by:e.id,phase:"plan",at:0,
 placed:0,skipped:0,done:0,total:0,jobs:[],waitSince:0,
-regions:[region(lp(0,0,0),LOBBY,LOBBY_H,lobbyPlan()),...STAGE_KEYS.map(e=>region(at(STAGES[e].at,0,0,0),STAGES[e].size,STAGES[e].height,STAGES[e].plan())),region(at(ROOM.at,0,0,0),ROOM.size,ROOM.height,practicePlan())]
+regions:[region(lp(0,0,0),LOBBY,LOBBY_H,lobbyPlan(),t.lobby),...STAGE_KEYS.map(e=>region(at(STAGES[e].at,0,0,0),STAGES[e].size,STAGES[e].height,STAGES[e].plan(),t[e])),region(at(ROOM.at,0,0,0),ROOM.size,ROOM.height,practicePlan(),t.practice)]
 };lobbyEndsAt=0;for(const e of trainees())enterLobby(e);holdAt(e,lp(...LOBBY_SPAWN));sayAll("マップを建築しています。少し待ってください。",COL.gold)}
 const buildPercent=()=>build&&build.total?fl(build.done/build.total*100):0;function planStep(){let e=9e3;for(;build.at<build.regions.length;build.at++){const t=build.regions[build.at]
 ;for(;t.op<t.plan.length;t.op++){if(e<=0)return;const[o,n,i,r,s,l,a]=t.plan[t.op];let c=t.names.indexOf(a);if(c<0)c=t.names.push(a)-1;for(let e=n+1;e<=s+1;e++)for(let n=i+1;n<=l+1;n++){
