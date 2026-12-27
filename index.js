@@ -31,7 +31,7 @@ const CFG = {
   resultSec: 6,
   twoOniFrom: 6,         // この人数以上なら鬼が 2 人 (増え鬼・氷鬼)
   modeSec: { infection: 120, hot_potato: 0, freeze_tag: 120, crown_tag: 120 },
-  bombSec: 20,
+  bombSec: 30,
   passLockMs: 1000,      // 爆弾・王冠のやり返し防止
 
   // --- タッチ判定 ---
@@ -44,7 +44,7 @@ const CFG = {
 
   // --- 移動 ---
   oniSpeedLevel: 1,      // 鬼・爆弾持ちに常時付ける Speed 効果の強さ
-  runSpeed: 1.3,         // 全員の足の速さ (1 が Bloxd の標準)
+  runSpeed: 1.5,         // 全員の足の速さ (1 が Bloxd の標準)
   jumpPower: 9,          // 全員のジャンプの強さ (8 が標準)
   airDrag: 0.6,          // 空中での減速 (1 が標準。小さいほど勢いが残る)
   surge: 1.2,            // 空中ジャンプ技を決めた後に、少しの間かかる加速
@@ -101,7 +101,7 @@ const MODES = {
 
   hot_potato: {
     name: "爆弾鬼ごっこ", color: COL.orange, icon: "Moonstone Explosive",
-    text: "爆弾を押し付け合う。20秒で爆発して脱落。最後の1人が勝ち。",
+    text: "爆弾を押し付け合う。" + CFG.bombSec + "秒で爆発して脱落。最後の1人が勝ち。",
     start(list) {
       for (const s of list) setRole(s, "alive")
       if (!M.solo) giveBomb(pick(list))

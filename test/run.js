@@ -60,7 +60,7 @@ const near = (s, a, b) => { const p = s.players[b].pos; put(s, a, p[0] + 0.7, p[
 // slot 0 = 通常能力 (アイテム型は 1 番の右クリック、常時型は空中ジャンプ)、1 = スキル
 const itemKit = (s, id) => s.eval(`byItem(KITS[P["${id}"].mKit])`)
 const act = (s, id, slot) => (itemKit(s, id) ? s.use(id, slot) : slot ? s.use(id, 0) : s.airJump(id))
-const RUN = 1.3   // CFG.runSpeed
+const RUN = 1.5   // CFG.runSpeed
 // 全員を離れた場所に置く (近距離判定で勝手にタッチが起きないように)
 const spread = (s, ids) => ids.forEach((id, i) => put(s, id, 2.5 + (i % 6) * 6.5, 0, i < 6 ? 3.5 : 36.5))
 const aim = (s, id, d) => { const n = Math.hypot(...d); s.players[id].dir = d.map((v) => v / n) }
@@ -619,7 +619,7 @@ test("爆弾鬼: 渡す・1秒のやり返し防止・20秒で爆発・最後の
   s.secs(1.1)
   s.hit(a1, b)
   assert.strictEqual(st(s, b, "role"), "bomb")
-  s.until(() => role(s, "spec").length === 1, 21, "爆発")
+  s.until(() => role(s, "spec").length === 1, 31, "爆発")
   assert.strictEqual(st(s, b, "role"), "spec")
   assert.strictEqual(s.players[b].opts.canFly, true)
   assert.strictEqual(s.players[b].set.canSee, false)
@@ -628,7 +628,7 @@ test("爆弾鬼: 渡す・1秒のやり返し防止・20秒で爆発・最後の
   const t = s.t
   assert.strictEqual(role(s, "bomb").length, 1)
   const last = role(s, "alive")[0]
-  s.until(() => s.eval("M.phase") === "result", 21, "決着")
+  s.until(() => s.eval("M.phase") === "result", 31, "決着")
   assert.ok(s.t - t > 18000)
   s.secs(8)
   assert.strictEqual(st(s, last, "wins"), 1)
@@ -1234,10 +1234,10 @@ test("称号: 連勝・爆弾に触れず勝利・救出・練習では増えな
   s.step(2)
   spread(s, ids)
   const b1 = role(s, "bomb")[0]
-  s.until(() => role(s, "spec").length === 1, 21, "爆発")
+  s.until(() => role(s, "spec").length === 1, 31, "爆発")
   const b2 = role(s, "bomb")[0], win = ids.find((i) => i !== b1 && i !== b2)
   spread(s, ids.filter((i) => i !== b1))
-  s.until(() => s.eval("M.phase") === "result", 21, "決着")
+  s.until(() => s.eval("M.phase") === "result", 31, "決着")
   assert.strictEqual(st(s, win, "st.cleanBomb"), 1)
   assert.strictEqual(st(s, win, "st.bombWins"), 1)
   assert.strictEqual(st(s, win, "st.streak"), 1)
@@ -1406,7 +1406,7 @@ test("通し: 8人の自動プレイで4モードを3ステージ", () => {
   for (let i = 0; i < 12; i++) {
     const mode = (i % 4) + 1
     s.say(ids[0], "!start " + mode + " " + ((i % 3) + 1))
-    s.until(() => s.eval("M && M.phase") === "result", 200, "試合 " + mode)
+    s.until(() => s.eval("M && M.phase") === "result", 260, "試合 " + mode)
     s.until(() => s.eval("M") === null, 10, "ロビー")
     ends++
     s.secs(1)

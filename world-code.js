@@ -31,7 +31,7 @@ const CFG = {
   resultSec: 6,
   twoOniFrom: 6,         // この人数以上なら鬼が 2 人 (増え鬼・氷鬼)
   modeSec: { infection: 120, hot_potato: 0, freeze_tag: 120, crown_tag: 120 },
-  bombSec: 20,
+  bombSec: 30,
   passLockMs: 1000,      // 爆弾・王冠のやり返し防止
 
   // --- タッチ判定 ---
@@ -44,7 +44,7 @@ const CFG = {
 
   // --- 移動 ---
   oniSpeedLevel: 1,      // 鬼・爆弾持ちに常時付ける Speed 効果の強さ
-  runSpeed: 1.3,         // 全員の足の速さ (1 が Bloxd の標準)
+  runSpeed: 1.5,         // 全員の足の速さ (1 が Bloxd の標準)
   jumpPower: 9,          // 全員のジャンプの強さ (8 が標準)
   airDrag: 0.6,          // 空中での減速 (1 が標準。小さいほど勢いが残る)
   surge: 1.2,            // 空中ジャンプ技を決めた後に、少しの間かかる加速
@@ -61,13 +61,13 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (23285628602e)。直すときは index.js を変えて node build.js を実行する
+// ここから下は index.js を短くしたもの (ccc6841ee471)。直すときは index.js を変えて node build.js を実行する
 const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=7;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
 ;hitFx(t.pos,"redFirecrackerLarge","horrorAccent1",.8,1.2);tellOthers([e,t],t.name+" が鬼になった",COL.red);if(!withRole("runner").length)this.oniWin()},timeUp(){
 endMatch(withRole("runner"),"逃走者の勝利!",COL.blue)},oniWin(){endMatch(withRole("oni").filter(e=>e.firstOni||e.mTags>0),"鬼の勝利!",COL.red)},left(){if(!withRole("runner").length)return this.oniWin()
-;if(!withRole("oni").length)newOni(withRole("runner"))}},hot_potato:{name:"爆弾鬼ごっこ",color:COL.orange,icon:"Moonstone Explosive",text:"爆弾を押し付け合う。20秒で爆発して脱落。最後の1人が勝ち。",start(e){
+;if(!withRole("oni").length)newOni(withRole("runner"))}},hot_potato:{name:"爆弾鬼ごっこ",color:COL.orange,icon:"Moonstone Explosive",text:"爆弾を押し付け合う。"+CFG.bombSec+"秒で爆発して脱落。最後の1人が勝ち。",start(e){
 for(const t of e)setRole(t,"alive");if(!M.solo)giveBomb(pick(e))},begin(){M.roundEndsAt=now()+CFG.bombSec*1e3},touch(e,t){if(e.role!=="bomb"||t.role!=="alive"||now()<M.passLockUntil)return
 ;M.passLockUntil=now()+CFG.passLockMs;credit(e,t,"爆弾を渡した!",COL.orange);setRole(e,"alive");boost(e,1.25,1e3);giveBomb(t);big(t,"爆弾を渡された!",COL.orange,48);shake(t,.5,300)
 ;hitFx(t.pos,"orangeFirecrackerSmall","zapAccent1",.8,1);tellOthers([e,t],t.name+" が爆弾持ち!",COL.orange)},everyTick(){if(now()>=M.roundEndsAt)explode()},left(e){
