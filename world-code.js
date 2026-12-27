@@ -20,7 +20,7 @@ const CFG = {
   shaft: { dx: 43, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
   practice: { dx: 66, dy: 5, dz: 34 }, // 練習部屋
   // 天井の高さ (床から)。変更したら !buildmap をもう一度実行する。足場より低くはならない
-  ceiling: { tower: 22, box: 14, shaft: 26, practice: 26, lobby: 8 },
+  ceiling: { tower: 22, box: 14, shaft: 26, practice: 34, lobby: 8 },
 
   // --- 進行 ---
   minPlayers: 2,
@@ -59,7 +59,7 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (f139c763581a)。直すときは index.js を変えて node build.js を実行する
+// ここから下は index.js を短くしたもの (9be87031f9f1)。直すときは index.js を変えて node build.js を実行する
 const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=5;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
