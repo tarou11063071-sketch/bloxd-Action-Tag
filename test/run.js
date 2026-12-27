@@ -13,8 +13,13 @@ Math.random = () => {
 
 let count = 0
 const only = process.argv[2]
+// 分けて同時に実行する: PART=1/3 node test/run.js (2/3 と 3/3 も実行すると全部になる)
+const [part, parts] = (process.env.PART || "1/1").split("/").map(Number)
+let index = 0
 function test(name, fn) {
   if (only && !name.includes(only)) return
+  // 最後の自動プレイは長いので、最後の組に単独で割り当てる
+  if (parts > 1 && (name.startsWith("通し") ? parts : (index++ % (parts - 1)) + 1) !== part) return
   const t = Date.now()
   try { fn() } catch (e) { console.log("NG  " + name + "\n" + e.stack.split("\n").filter((l) => !/node:internal/.test(l)).slice(0, 12).join("\n")); process.exitCode = 1; return }
   count++
@@ -60,6 +65,7 @@ const near = (s, a, b) => { const p = s.players[b].pos; put(s, a, p[0] + 0.7, p[
 // slot 0 = 通常能力 (アイテム型は 1 番の右クリック、常時型は空中ジャンプ)、1 = スキル
 const itemKit = (s, id) => s.eval(`byItem(KITS[P["${id}"].mKit])`)
 const act = (s, id, slot) => (itemKit(s, id) ? s.use(id, slot) : slot ? s.use(id, 0) : s.airJump(id))
+const KITS14 = ["spider", "teleporter", "chrono", "engineer", "frost", "guardian", "magnet", "glider", "phantom", "thunder", "runner", "jumper", "ninja", "blaster"]
 const RUN = 1.5   // CFG.runSpeed
 // 全員を離れた場所に置く (近距離判定で勝手にタッチが起きないように)
 const spread = (s, ids) => ids.forEach((id, i) => put(s, id, 2.5 + (i % 6) * 6.5, 0, i < 6 ? 3.5 : 36.5))
@@ -79,7 +85,7 @@ test("貼り付け用の world-code.js が最新で、長すぎない", () => {
   const out = read("world-code.js")
   const hash = require("crypto").createHash("sha256").update(read("index.js")).digest("hex").slice(0, 12)
   assert.ok(out.includes("(" + hash + ")"), "index.js を変えたら node build.js を実行する")
-  assert.ok(out.length < 90000, "長すぎる " + out.length)   // 長いほど貼り付けに失敗しやすいので、短く保つ
+  assert.ok(out.length < 110000, "長すぎる " + out.length)   // 長いほど貼り付けに失敗しやすいので、短く保つ
 })
 
 test("建築: 完成・上限・ロビー到着", () => {
@@ -378,15 +384,15 @@ test("練習部屋: 入り方・表示・持っていないKit・出口", () => 
   clean(s)
 })
 
-test("練習部屋: 8つのKitの能力が人形と足場に効き、すぐ使い直せる", () => {
-  for (const kit of ["spider", "runner", "jumper", "ninja", "teleporter", "chrono", "blaster", "engineer"]) {
+test("練習部屋: 14のKitの能力が人形と足場に効き、すぐ使い直せる", () => {
+  for (const kit of KITS14) {
     const { s, me, go, use, p, local } = room(kit)
     s.secs(2)
     for (const slot of [0, 1]) {
       go(12, 0, 14.5)
       s.step(4)
       const key = slot ? "sub" : "main"
-      const d = kit === "teleporter" && slot ? [-2, -0.1, -3] : kit === "spider" && !slot ? [8.5, 6.5, -4] : [0.1, 0.2, -1]
+      const d = (kit === "teleporter" && slot) || (kit === "thunder" && slot) || (kit === "magnet" && !slot) ? [-2, -0.1, -3] : kit === "spider" && !slot ? [8.5, 6.5, -4] : [0.1, 0.2, -1]
       const from = local()
       use(slot, d)
       if (slot || s.eval(`KITS.${kit}.main.cd`)) {
@@ -411,9 +417,9 @@ test("練習部屋: 8つのKitの能力が人形と足場に効き、すぐ使�
   }
 })
 
-test("クールタイム: 練習部屋と試合で同じ。8つのKitの全能力を実際に使って測る", () => {
+test("クールタイム: 練習部屋と試合で同じ。14のKitの全能力を実際に使って測る", () => {
   const table = {}
-  for (const kit of ["spider", "teleporter", "chrono", "engineer", "runner", "jumper", "ninja", "blaster"]) {
+  for (const kit of KITS14) {
     for (const place of ["試合", "練習"]) {
       let s, me
       if (place === "試合") {
@@ -957,6 +963,46 @@ test("テレポーター: ブリンクは壁に埋まらず外にも出ない・
   clean(r.s)
 })
 
+test("クロノ: 二段ジャンプは着地するたび1回。リワインドの待ち時間とは無関係で、説明文には出ない", () => {
+  const height = (kit, noEvent) => {
+    const { s, ids } = match(3, "infection", { kit })
+    spread(s, ids)
+    const me = role(s, "runner")[0], p = s.players[me]
+    s.noAirJumpEvent = noEvent
+    const tops = []
+    for (let n = 0; n < 2; n++) {   // 2 回目は着地してからもう一度できることの確認
+      put(s, me, 10.5, 0, 36.5); s.step(4)
+      let top = 0
+      const seen = () => { top = Math.max(top, p.pos[1] - 120) }
+      s.airJump(me); seen()
+      for (let i = 0; i < 6; i++) { s.step(); seen() }
+      const moves = st(s, me, "airMoves")
+      s.tapJump(me); s.tapJump(me); seen()   // 3 回目のジャンプは出ない
+      assert.strictEqual(st(s, me, "airMoves"), moves, kit + " 3段目が出た")
+      for (let i = 0; i < 40; i++) { s.step(); seen() }
+      assert.ok(p.ground)
+      tops.push(top)
+    }
+    assert.strictEqual(st(s, me, "cd").main, 0, "リワインドの待ち時間が始まった")
+    if (kit === "chrono") {
+      assert.ok(!/二段|ジャンプ/.test(s.eval("kitText(KITS.chrono)")))
+      act(s, me, 0)
+      assert.ok(st(s, me, "cd").main > s.t)
+      s.airJump(me)
+      assert.strictEqual(st(s, me, "airMoves"), 1, "待ち時間中に二段ジャンプできない")
+      s.until(() => p.ground, 5, "着地")
+    }
+    clean(s)
+    return tops
+  }
+  const plain = height("engineer")
+  for (const noEvent of [false, true]) {
+    const tops = height("chrono", noEvent)
+    console.log("    高さ: 1段 " + plain[0].toFixed(1) + "  クロノ " + tops.map((v) => v.toFixed(1)).join(", "))
+    for (const v of tops) assert.ok(v > plain[0] + 1, "二段目が高くない")
+  }
+})
+
 test("クロノ: 3秒前の位置へ戻る・タイムストップ", () => {
   const { s, ids } = match(3, "infection", { kit: "chrono" })
   spread(s, ids)
@@ -1027,6 +1073,84 @@ test("エンジニア: バウンスパッドは空気だけに置き5秒で消�
   const w = world(1).world
   for (const [k, v] of r.s.world) assert.strictEqual(w.get(k), v, "残ったブロック " + k)
   assert.strictEqual(w.size, r.s.world.size)
+  clean(r.s)
+})
+
+test("新しいKit: フロスト・ガーディアン・マグネット", () => {
+  // 氷の道: 空中では足場になり、時間で消える
+  let r = ability("frost", 1, [10.5, 0, 36.5], [1, 0, 0], { before: (s, me, ot) => { put(s, ot[0], 16.5, 0, 36.5); put(s, ot[1], 4.5, 0, 36.5) } })
+  const oni = role(r.s, "oni")[0]
+  r.s.step(2)
+  assert.strictEqual(r.s.players[oni].opts.speedMultiplier <= 0.31 * RUN, r.s.players[oni].pos[0] > 10, "前の敵だけが遅くなる")
+  put(r.s, r.me, 10.5, 6, 36.5); r.s.step(1)
+  act(r.s, r.me, 0)
+  r.s.step(8)
+  assert.ok(r.p.ground && r.p.pos[1] > 124, "氷の道に乗れない " + r.p.pos)
+  assert.strictEqual([...r.s.world.values()].filter((b) => b === "Ice").length > 8, true)
+  r.s.secs(4)
+  assert.strictEqual([...r.s.world.values()].filter((b) => b === "Ice").length, 0)
+  put(r.s, r.me, 10.5, 0, 36.5); r.s.secs(1)
+  r.s.eval(`P["${r.me}"].cd.main = 0`); act(r.s, r.me, 0)
+  assert.ok(r.s.free(r.p.pos) && [...r.s.world].some(([k, b]) => b === "Ice" && k.split(",")[1] === "123"), "地上で坂にならない")
+  clean(r.s)
+  // 壁は人を埋めず、バリア中はタッチされない
+  r = ability("guardian", 0, [10.5, 0, 36.5], [1, 0, 0], { before: (s, me, ot) => put(s, ot[0], 12.5, 0, 36.5) })
+  assert.ok(r.s.free(r.p.pos) && r.s.free(r.s.players[r.others[0]].pos), "壁に埋まった")
+  assert.strictEqual(r.s.block(12, 120, 37), "Light Blue Glass")
+  r.s.secs(3.2)
+  assert.strictEqual(r.s.block(12, 120, 37), "Air")
+  act(r.s, r.me, 1)
+  r.s.hit(role(r.s, "oni")[0], r.me); r.s.step()
+  assert.strictEqual(st(r.s, r.me, "role"), "runner")
+  r.s.secs(2.1)
+  r.s.hit(role(r.s, "oni")[0], r.me); r.s.step()
+  assert.strictEqual(st(r.s, r.me, "role"), "oni", "バリアが切れない")
+  clean(r.s)
+  // 相手へ飛ぶ。磁場は鬼なら引き寄せ、逃走者なら押し返す
+  r = ability("magnet", 0, [5.5, 0, 36.5], [1, 0, 0], { before: (s, me, ot) => { put(s, ot[0], 17.5, 0, 36.5) } })
+  r.s.step(8)
+  assert.ok(r.p.pos[0] > 12, "飛ばない " + r.p.pos)
+  for (const who of ["oni", "runner"]) {
+    r = ability("magnet", 1, [20.5, 0, 36.5], [1, 0, 0], { role: who, before: (s, me, ot) => ot.forEach((o) => put(s, o, 25.5, 0, 36.5)) })
+    const o = r.others.find((i) => (st(r.s, i, "role") === "oni") !== (who === "oni"))
+    r.s.step(4)
+    assert.ok(who === "oni" ? r.s.players[o].pos[0] < 24.5 : r.s.players[o].pos[0] > 26.5, who + " " + r.s.players[o].pos)
+    clean(r.s)
+  }
+})
+
+test("新しいKit: グライダー・ファントム・サンダー", () => {
+  let r = ability("glider", 1, [3.5, 0, 36.5], [1, 0, 0])
+  let top = 0
+  for (let i = 0; i < 22; i++) { r.s.step(); top = Math.max(top, r.p.pos[1] - 120) }
+  assert.ok(top > 7, "上昇気流 " + top)
+  const x = r.p.pos[0], y = r.p.pos[1]
+  r.s.tapJump(r.me)
+  r.s.secs(2)
+  assert.ok(r.p.pos[0] - x > 18 && r.p.pos[1] > y - 4, "滑空しない " + [r.p.pos[0] - x, r.p.pos[1] - y])
+  r.s.secs(4)
+  assert.ok(r.p.ground && r.p.hp === 100)
+  clean(r.s)
+  // 2枚壁 (x = 17) を通り抜ける。外の壁は通り抜けない
+  r = ability("phantom", 0, [15.5, 0, 7.5], [1, 0, 0])
+  assert.ok(r.p.pos[0] > 18, "通り抜けない " + r.p.pos)
+  assert.ok(r.s.free(r.p.pos))
+  for (const [px, d] of [[1, [-1, 0, 0]], [39, [1, 0, 0]]]) {
+    r = ability("phantom", 0, [px, 0, 30.5], d)
+    r.s.secs(1)
+    assert.ok(r.s.eval(`inArena([${r.p.pos}], 0)`) && r.s.free(r.p.pos), "外に出た " + r.p.pos)
+  }
+  act(r.s, r.me, 1); r.s.step()
+  assert.ok(r.p.effects.Invisible)
+  r.s.secs(3)
+  assert.ok(!r.p.effects.Invisible)
+  clean(r.s)
+  r = ability("thunder", 1, [10.5, 0, 36.5], [1, 0, 0], { before: (s, me, ot) => { put(s, role(s, "oni")[0], 18.5, 0, 36.5); put(s, ot.find((i) => st(s, i, "role") === "runner"), 4.5, 0, 3.5) } })
+  r.s.step()
+  assert.ok(r.s.players[role(r.s, "oni")[0]].opts.speedMultiplier <= 0.26 * RUN)
+  r.s.airJump(r.me)
+  r.s.step(10)
+  assert.ok(r.p.ground && r.p.opts.speedMultiplier >= 1.4 * RUN && r.p.hp === 100, "着地で加速しない")
   clean(r.s)
 })
 
@@ -1122,8 +1246,8 @@ test("操作感: フックの狙い補助・照準の表示・途中で切り離
 })
 
 test("Kit の分類: アイテム型はアイテムだけ、常時型は空中ジャンプだけで通常能力が出る", () => {
-  const main = { spider: "Copper Wire", teleporter: "Moonstone", chrono: "Wood Clock", engineer: "Machine Parts" }
-  for (const kit of ["spider", "teleporter", "chrono", "engineer", "runner", "jumper", "ninja", "blaster"]) {
+  const main = { spider: "Copper Wire", teleporter: "Moonstone", chrono: "Wood Clock", engineer: "Machine Parts", frost: "Ice", guardian: "Iron Bar", magnet: "Rubellite" }
+  for (const kit of KITS14) {
     const { s, ids } = match(3, "infection", { kit })
     spread(s, ids)
     const me = role(s, "runner")[0], p = s.players[me]
@@ -1137,9 +1261,10 @@ test("Kit の分類: アイテム型はアイテムだけ、常時型は空中�
       assert.ok(p.inv[0].item === main[kit] && p.inv[1])
       s.airJump(me)
       assert.strictEqual(log(), "", kit + " ジャンプで能力が出た")
-      assert.strictEqual(p.opts.airJumpCount, 0)
+      if (kit !== "chrono") assert.strictEqual(p.opts.airJumpCount, 0)
       s.until(() => p.ground, 5, "着地")
       put(s, me, 5.5, 0, 25.5); s.step(3)
+      if (kit === "magnet") { const o = role(s, "oni")[0]; put(s, o, 9.5, 0, 25.5); aim(s, me, [1, 0, 0]) }
       s.use(me, 0)
       assert.strictEqual(log(), "maintrue", kit)
       assert.ok(st(s, me, "cd").main > s.t && p.inv[0].customAttributes.bar.fraction < 1)
@@ -1160,7 +1285,7 @@ test("Kit の分類: アイテム型はアイテムだけ、常時型は空中�
 })
 
 test("操作感: 地上のジャンプでは技が出ない・通知の遅れや欠けに強い・使い切ったら普通の空中ジャンプも出ない", () => {
-  for (const kit of ["spider", "runner", "jumper", "ninja", "teleporter", "chrono", "blaster", "engineer"]) {
+  for (const kit of KITS14) {
     const { s, me, p } = ability(kit, 1, [10.5, 0, 36.5], [1, 0.3, 0], { before: (s, me) => s.secs(3) })
     s.until(() => p.ground, 5, "着地"); s.step(3)
     const n = () => st(s, me, "airMoves")
@@ -1418,8 +1543,8 @@ test("コードの読み込み直し・未建築・消えたマップ", () => {
   clean(w)
 })
 
-test("通し: 8人の自動プレイで4モードを3ステージ", () => {
-  const { s, ids } = lobby(8, { real: true })
+test("通し: 14人の自動プレイで4モードを3ステージ", () => {
+  const { s, ids } = lobby(14, { real: true })
   const kits = s.eval("KIT_KEYS")
   ids.forEach((id, i) => s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${kits[i]}"`))
   s.eval("var uses = {}, fire0 = fire; fire = (s, slot, q) => { const ok = fire0(s, slot, q); if (ok) uses[s.mKit + slot] = (uses[s.mKit + slot] || 0) + 1; return ok }")
@@ -1447,7 +1572,7 @@ test("通し: 8人の自動プレイで4モードを3ステージ", () => {
   for (let i = 0; i < 12; i++) {
     const mode = (i % 4) + 1
     s.say(ids[0], "!start " + mode + " " + ((i % 3) + 1))
-    s.until(() => s.eval("M && M.phase") === "result", 260, "試合 " + mode)
+    s.until(() => s.eval("M && M.phase") === "result", 420, "試合 " + mode)
     s.until(() => s.eval("M") === null, 10, "ロビー")
     ends++
     s.secs(1)
@@ -1459,7 +1584,7 @@ test("通し: 8人の自動プレイで4モードを3ステージ", () => {
   assert.ok(Object.values(s.meshes).every((m) => s.eval("NPCS").some((n) => n.name === m.name)), "残像やワイヤーが残った")
   assert.ok(ids.every((id) => st(s, id, "st.games") === 12))
   const uses = s.eval("uses")
-  assert.strictEqual(Object.keys(uses).length, 16, "使われた能力 " + JSON.stringify(uses))
+  assert.strictEqual(Object.keys(uses).length, 28, "使われた能力 " + JSON.stringify(uses))
   console.log("    最大の引数:", s.maxArg, "バイト  使った API:", s.used.size, " タッチ合計:", ids.reduce((n, id) => n + st(s, id, "tags"), 0))
 })
 

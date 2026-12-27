@@ -242,16 +242,46 @@ const KITS = {
     sub: { name: "スワップ", item: "Teleport Heart", cd: 15000, text: "見ている相手と位置を交換 (18ブロック)", use: useSwap },
   },
   chrono: {
-    name: "クロノ", price: 300, color: COL.gold, icon: "Gold Clock", passive: "なし",
+    name: "クロノ", price: 300, color: COL.gold, icon: "Gold Clock", passive: "なし", double: true,   // double = 二段ジャンプができる (説明文には出さない)
     main: { name: "タイムリワインド", item: "Wood Clock", cd: 5000, text: "3秒前の自分の位置へ戻る", use: useRewind },
     sub: { name: "タイムストップ領域", item: "Gold Clock", cd: 15000, text: "周囲7ブロックの敵を2秒 スロー", use: useTimeStop },
   },
   engineer: {
     name: "エンジニア", price: 200, color: COL.blue, icon: "Machine Parts", passive: "なし",
-    main: { name: "バウンスパッド", item: "Machine Parts", cd: 1000, text: "足元に5秒残るジャンプ台を出して跳ねる", use: usePad },
+    main: { name: "バウンスパッド", item: "Machine Parts", cd: 2500, text: "足元に5秒残るジャンプ台を出して跳ねる", use: usePad },
     sub: { name: "スピードゲート", item: "Motor", cd: 12000, text: "踏むと3秒加速する床を6秒設置", use: useGate },
   },
+  frost: {
+    name: "フロスト", price: 250, color: COL.ice, icon: "Ice", passive: "なし",
+    main: { name: "アイスブリッジ", item: "Ice", cd: 4500, text: "前へ氷の道を3.5秒かけて加速。地上なら坂、空中なら橋になる", use: useBridge },
+    sub: { name: "氷結波", item: "Snow", cd: 14000, text: "前方10ブロックの敵を2.5秒 強スロー", use: useFrostWave },
+  },
+  guardian: {
+    name: "ガーディアン", price: 250, color: COL.blue, icon: "Iron Bar", passive: "なし",
+    main: { name: "ガードウォール", item: "Iron Bar", cd: 6000, text: "目の前に3x3の壁を3秒出して道をふさぐ", use: useWall },
+    sub: { name: "バリア", item: "Moonstone Fragment", cd: 18000, text: "2秒間 タッチを受けない", use: useBarrier },
+  },
+  magnet: {
+    name: "マグネット", price: 300, color: COL.red, icon: "Rubellite", passive: "なし",
+    main: { name: "マグネット・ダッシュ", item: "Rubellite", cd: 4000, text: "見ている相手や仲間へ一気に飛ぶ (18ブロック)", use: useMagnetDash },
+    sub: { name: "磁場", item: "Rubellite Fragment", cd: 13000, text: "周囲9ブロックの敵を、追う側なら引き寄せ、逃げる側なら押し返す", use: useField },
+  },
   // --- 常時型 ---
+  glider: {
+    name: "グライダー", price: 250, color: COL.white, icon: "Diamond Fragment", passive: "落下ダメージ無効", noFall: true,
+    main: { name: "グライド", item: "Diamond Fragment", cd: 0, air: 1, text: "2.5秒間、見ている向きへ滑空する", use: useGlide },
+    sub: { name: "上昇気流", item: "Leather", cd: 11000, text: "自分と周囲5ブロックの仲間を高く打ち上げる", use: useUpdraft },
+  },
+  phantom: {
+    name: "ファントム", price: 300, color: COL.purple, icon: "Amethite", passive: "なし",
+    main: { name: "すり抜けダッシュ", item: "Amethite", cd: 0, air: 1, text: "前へ突進。目の前に壁があれば通り抜ける", use: usePhase },
+    sub: { name: "分身", item: "Amethite Fragment", cd: 14000, text: "分身を5体残し、自分は1.5秒 透明になる", use: useDecoys },
+  },
+  thunder: {
+    name: "サンダー", price: 300, color: COL.gold, icon: "Gold Bar", passive: "落下ダメージ無効", noFall: true,
+    main: { name: "急降下", item: "Gold Bar", cd: 0, air: 1, text: "真下へ急降下。着地すると2.5秒加速し、近くの敵を1秒遅くする", use: useDive },
+    sub: { name: "落雷", item: "Gold Fragment", cd: 13000, text: "見ている敵を1.5秒 強スロー (18ブロック)", use: useBolt },
+  },
   runner: {
     name: "ランナー", price: 0, color: COL.green, icon: "Raw Voltite", passive: "移動が少し速い", speed: 1.06,
     main: { name: "エアダッシュ", item: "Raw Voltite", cd: 0, air: 1, text: "見ている向きへ高速突進", use: useDash },
@@ -602,7 +632,7 @@ function newPlayer(id) {
   }
 }
 // 空中ジャンプの状態。airUsed = 着地してからの空中ジャンプ回数、airMoves = そのうち移動技に使った回数
-const freshAir = () => ({ airTicks: 0, airUsed: 0, airMoves: 0, offGround: false, wall: null, wallAt: 0, velY: 0, jumpedAt: 0, flungAt: 0 })
+const freshAir = () => ({ airTicks: 0, airUsed: 0, airMoves: 0, offGround: false, wall: null, wallAt: 0, velY: 0, jumpedAt: 0, flungAt: 0, floatUntil: 0 })
 // 試合・練習・ロビーに入るたびに初期化する値
 function freshMatchState(kit) {
   return {
@@ -610,7 +640,7 @@ function freshMatchState(kit) {
     boostUntil: 0, boostMul: 1, slowUntil: 0, slowMul: 1, invisUntil: 0, glideUntil: 0, wrap: null, trail: null, buffer: "", hookUntil: 0, hadBomb: false,
     noTouchUntil: 0, safeUntil: 0, frozenAt: 0, anchor: null,
     mTags: 0, points: 0, crownSec: 0, survive: 0, firstOni: false, paid: {},
-    hist: [], kickAt: 0, surgeUntil: 0, ...freshAir(),
+    hist: [], kickAt: 0, dive: 0, floatId: 0, surgeUntil: 0, ...freshAir(),
     lookDir: [0, 0, 1],
   }
 }
@@ -736,7 +766,7 @@ function applyLook(s) {
   attach(s, "HeadMesh", hidden ? null : r.hat, [0, 0.95, 0])
   const wrap = s.slowUntil > now() ? s.wrap : null   // クモの巣・時間停止を受けている間の見た目
   attach(s, "TorsoNode", s.role === "frozen" ? ["Ice", [1.15, 2.1, 1.15]] : wrap && [wrap, [1.15, 2, 1.15]], [0, 0, 0])
-  opt(s, "cameraTint", s.role === "frozen" ? [0.55, 0.85, 1, 0.25] : wrap === "Cobweb" ? [1, 1, 1, 0.2] : wrap ? [1, 0.8, 0.3, 0.25] : null)
+  opt(s, "cameraTint", s.role === "frozen" ? [0.55, 0.85, 1, 0.25] : wrap === "Cobweb" ? [1, 1, 1, 0.2] : wrap === "Snow" ? [0.6, 0.85, 1, 0.25] : wrap ? [1, 0.8, 0.3, 0.25] : null)
 }
 function setRole(s, role) {
   s.role = role
@@ -1109,12 +1139,12 @@ function giveItem(s, slot) {
   })
 }
 
-// --- 常時型: 空中ジャンプで出る移動技 ---
+// --- 空中ジャンプで出る移動技 (常時型の通常能力と、クロノの二段ジャンプ) ---
 function canMove(s) {
   const t = now()
   if (s.role === "frozen" || s.hold) return false
   if (t < s.hookUntil) return true                       // フックの切り離し
-  if (byItem(KITS[s.mKit])) return false
+  if (byItem(KITS[s.mKit])) return !!KITS[s.mKit].double && s.airMoves < 1
   if (s.wall && t - s.kickAt > 180) return true          // 壁キックは何度でも
   return s.airMoves < KITS[s.mKit].main.air
 }
@@ -1133,7 +1163,12 @@ function tickAir(s) {
   const t = now()
   const st = call("getBlockCoordinatesPlayerStandingOn", s.id)
   // 上に 2 段以上続く列は、足場ではなく密着している壁
-  if (st && st.some((b) => !solid(b[0], b[1] + 1, b[2]) || !solid(b[0], b[1] + 2, b[2]))) { Object.assign(s, freshAir()); return allowJump(s) }
+  if (st && st.some((b) => !solid(b[0], b[1] + 1, b[2]) || !solid(b[0], b[1] + 2, b[2]))) {
+    if (s.dive) diveLand(s)
+    Object.assign(s, freshAir())
+    return allowJump(s)
+  }
+  if (t < s.floatUntil && s.floatId === s.flingId && s.role !== "frozen" && !s.hold && tickN % 2 === 0) glideStep(s)
   s.airTicks++
   if (s.mKit === "ninja" && tickN % 2 === 0) {
     if (tickN % 4 === 0) s.lookDir = look(s)
@@ -1165,7 +1200,14 @@ function airJump(s) {
 function moveTech(s) {
   if (now() < s.hookUntil) return releaseHook(s)
   s.airMoves++
+  if (KITS[s.mKit].double) return doubleJump(s)
   fire(s, "main", false)
+}
+function doubleJump(s) {
+  const v = call("getVelocity", s.id) || [0, 0, 0]
+  fling(s, [v[0] * 1.1, 11, v[2] * 1.1], 0, 400)
+  ring(s.pos, 0.7, [255, 215, 90], "glint", 0.45)
+  soundAt(s.pos, "drumSwish1", 0.6, 1.5)
 }
 // R キー・画面のボタン
 function moveButton(s) {
@@ -1223,14 +1265,15 @@ function findHook(s, d) {
   }
   return null
 }
-// 照準の横に、壁キックできるか・フックが届くか・スワップの相手が誰かを出す
+// 照準の横に、壁キックできるか・フックが届くか・スワップや落雷の相手が誰かを出す
 function aimHint(s) {
-  if (s.mKit !== "spider" && s.mKit !== "teleporter" && s.mKit !== "ninja") return
+  const slot = { spider: "main", ninja: "main", teleporter: "sub", magnet: "main", thunder: "sub" }[s.mKit]
+  if (!slot) return
   let hint = ""
   if (s.role !== "frozen" && !s.hold) {
-    if (s.mKit === "ninja") { if (s.wall && s.airTicks > 2) hint = [txt("[ 壁キック ]", COL.purple, 16, true)] } else if (s.mKit === "spider") { if (s.cd.main <= now() && findHook(s, look(s))) hint = [txt("[ フック ]", COL.green, 16, true)] } else if (s.cd.sub <= now()) {
+    if (s.mKit === "ninja") { if (s.wall && s.airTicks > 2) hint = [txt("[ 壁キック ]", COL.purple, 16, true)] } else if (s.mKit === "spider") { if (s.cd.main <= now() && findHook(s, look(s))) hint = [txt("[ フック ]", COL.green, 16, true)] } else if (s.cd[slot] <= now()) {
       const o = findSwap(s, look(s))
-      if (o) hint = [txt("[ " + o.name.slice(0, 16) + " ]", COL.purple, 16, true)]
+      if (o && !(slot === "sub" && s.mKit === "thunder" && allied(s, o))) hint = [txt("[ " + o.name.slice(0, 16) + " ]", COL.purple, 16, true)]
     }
   }
   opt(s, "crosshairText", hint)
@@ -1432,6 +1475,199 @@ function useSmoke(s) {
   big(s, "透明化!", COL.purple, 36)
   return true
 }
+// --- フロスト ---
+const nearCell = (o, c) => Math.abs(o.pos[0] - c[0] - 0.5) < 0.85 && Math.abs(o.pos[2] - c[2] - 0.5) < 0.85 && o.pos[1] > c[1] - 1.9 && o.pos[1] < c[1] + 0.98
+// 人のいないマスだけに、しばらくすると消えるブロックを置く。1 つも置けなければ false
+function placeSolid(s, cells, block, ms) {
+  const free = cells.filter((c, i) => cells.findIndex((e) => e.join() === c.join()) === i && isAir(...c) && inArena([c[0] + 0.5, c[1], c[2] + 0.5], 0.3, zoneOf(s)) && !targets(s).concat(s).some((o) => nearCell(o, c)))
+  if (free.length) placeTemp(free, block, ms, { kind: "wall", practice: s.practice })
+  return free.length > 0
+}
+function useBridge(s, d) {
+  const f = flat(d)
+  const ground = onGround(s)
+  const y = ground ? fl(s.pos[1] + 0.05) : fl(s.pos[1]) - 1
+  const cells = []
+  for (let i = 0; i < 9; i++) for (const w of [-0.5, 0.5]) {
+    const k = i + (ground ? 1.3 : 0)
+    cells.push([fl(s.pos[0] + f[0] * k - f[2] * w), y + (ground ? fl(i / 2) : 0), fl(s.pos[2] + f[2] * k + f[0] * w)])
+  }
+  if (!placeSolid(s, cells, "Ice", 3500)) return "ここには置けない"
+  boost(s, 1.25, 2500)
+  for (const i of [2, 8, 16]) burst([cells[i][0] + 0.5, cells[i][1] + 1.1, cells[i][2] + 0.5], "square_particle", 16, [190, 235, 255], { r: 0.8, power: 2, size: 0.3 })
+  trail(s, 2000, "glint", [180, 235, 255], 0.45)
+  soundAt(s.pos, "glass1", 0.6, 1.3)
+  return true
+}
+function useFrostWave(s, d) {
+  const f = flat(d)
+  const list = foes(s, 10).filter((o) => {
+    const v = flat([o.pos[0] - s.pos[0], 0, o.pos[2] - s.pos[2]])
+    return v[0] * f[0] + v[2] * f[2] > 0.6
+  })
+  if (!list.length) return "前に敵がいない"
+  const from = s.pos.slice()
+  for (let i = 1; i <= 5; i++) later(i * 50, () => burst([from[0] + f[0] * i * 2, from[1] + 0.6, from[2] + f[2] * i * 2], "square_particle", 26, [190, 235, 255], { r: i * 0.6, h: 1.2, power: 3, size: 0.4 }))
+  soundAt(from, "snow1", 1, 0.8)
+  soundAt(from, "glass2", 0.6, 1)
+  for (const o of list) {
+    slow(o, 0.3, 2500, "Snow")
+    ring(o.pos, 0.7, [190, 235, 255], "glint")
+    big(o, "凍えて動きにくい!", COL.ice, 36)
+  }
+  big(s, list.length + "人を凍えさせた!", COL.ice, 32)
+  return true
+}
+
+// --- ガーディアン ---
+function useWall(s, d) {
+  const alongX = Math.abs(d[0]) > Math.abs(d[2])
+  const x = fl(s.pos[0]) + (alongX ? (d[0] > 0 ? 2 : -2) : 0), z = fl(s.pos[2]) + (alongX ? 0 : d[2] > 0 ? 2 : -2), y = fl(s.pos[1] + 0.05)
+  const cells = []
+  for (let w = -1; w <= 1; w++) for (let h = 0; h < 3; h++) cells.push([x + (alongX ? 0 : w), y + h, z + (alongX ? w : 0)])
+  if (!placeSolid(s, cells, "Light Blue Glass", 3000)) return "ここには置けない"
+  burst([x + 0.5, y + 1.5, z + 0.5], "square_particle", 40, [120, 200, 255], { r: 1.4, h: 1, power: 3, size: 0.35 })
+  soundAt([x, y, z], "stone1", 0.9, 0.9)
+  return true
+}
+function useBarrier(s) {
+  s.safeUntil = Math.max(s.safeUntil, now() + 2000)
+  big(s, "バリア!", COL.blue, 40)
+  for (let i = 0; i < 8; i++) laterFor(s, i * 250, () => { if (playing(s)) ring(s.pos, 0.9, [110, 200, 255], "glint", 0.5) })
+  beam(s.pos, [110, 200, 255], 40)
+  soundAt(s.pos, "magicAccent2", 0.7, 1.1)
+  return true
+}
+
+// --- マグネット ---
+function useMagnetDash(s, d) {
+  const o = findSwap(s, d)
+  if (!o) return "視線の先に相手がいない"
+  const time = clamp(dist3(s.pos, o.pos) / 32, 0.25, 0.6)
+  const v = [0, 1, 2].map((i) => (o.pos[i] - s.pos[i]) / time + (i === 1 ? 0.5 * CFG.gravity * time : 0))
+  fling(s, v, 1, time * 1000)
+  trail(s, time * 1000 + 200, "glint", [255, 90, 140], 0.5)
+  ring(s.pos, 0.8, [255, 90, 140], "glint")
+  ring(o.pos, 0.8, [255, 90, 140], "glint")
+  soundAt(s.pos, "sweep6", 0.8, 0.9)
+  return true
+}
+function useField(s) {
+  const list = foes(s, 9)
+  if (!list.length) return "近くに敵がいない"
+  const pull = s.practice || s.role === "oni" || s.role === "bomb" || s.role === "chaser"
+  const from = s.pos.slice()
+  for (let i = 0; i < 4; i++) later(i * 70, () => ring(from, pull ? 8 - i * 2 : 1 + i * 2, [255, 90, 140], "glint", 0.6))
+  soundAt(from, "futureStrangePulse", 0.7, 0.8)
+  for (const o of list) {
+    const v = flat([o.pos[0] - from[0], 0, o.pos[2] - from[2]])
+    const k = pull ? -clamp(dist3(o.pos, from) * 2, 5, 15) : 16
+    fling(o, [v[0] * k, 7, v[2] * k], 1, 300, true)
+    trail(o, 500, "glint", [255, 90, 140], 0.5)
+    big(o, pull ? "引き寄せられた!" : "押し返された!", COL.red, 36)
+  }
+  big(s, list.length + "人を" + (pull ? "引き寄せた!" : "押し返した!"), COL.red, 32)
+  return true
+}
+
+// --- グライダー ---
+function useGlide(s, d) {
+  const f = flat(d)
+  fling(s, [f[0] * 16, 8, f[2] * 16], 1, 2500)
+  s.floatId = s.flingId   // ほかの力で飛ばされたら滑空をやめる
+  s.floatUntil = now() + 2500
+  ring(s.pos, 0.9, [235, 245, 255], "glint", 0.5)
+  trail(s, 2500, "glint", [225, 240, 255], 0.45)
+  soundAt(s.pos, "drumSwish1", 0.7, 0.9)
+  return true
+}
+// 落ち始めたら、ゆっくり下りながら見ている向きへ進める
+function glideStep(s) {
+  const v = call("getVelocity", s.id)
+  if (!v || v[1] > -1.5) return
+  const f = flat(look(s))
+  call("setVelocity", s.id, f[0] * 15, -1.5, f[2] * 15)
+  call("preventFallDamageNextGrounding", s.id)
+}
+function useUpdraft(s) {
+  for (const o of around(s, 5, (e) => !e.dummy && allied(s, e)).concat(s)) {
+    const v = call("getVelocity", o.id) || [0, 0, 0]
+    fling(o, [v[0], 21, v[2]], 1, 700)
+    beam(o.pos, [225, 240, 255], 40, 3)
+    trail(o, 700, "arrow", [225, 240, 255], 0.5)
+    if (o !== s) big(o, "上昇気流!", COL.white, 32)
+  }
+  soundAt(s.pos, "bigDrumSwish1", 0.9, 1)
+  return true
+}
+
+// --- ファントム ---
+function usePhase(s, d) {
+  const f = flat(d)
+  const spot = (k) => [s.pos[0] + f[0] * k, s.pos[1], s.pos[2] + f[2] * k]
+  let wall = 0
+  for (let k = 0.5; k <= 2.5 && !wall; k += 0.5) if (!bodyFree(spot(k))) wall = k
+  let to = null
+  for (let k = wall + 0.5; wall && k <= wall + 4.5 && !to; k += 0.25) if (inArena(spot(k), 0.35, zoneOf(s)) && bodyFree(spot(k))) to = spot(k)
+  ghost(s.pos, 500)
+  soundAt(s.pos, "warperPhase1", 0.7, 1.6)
+  if (to) {
+    teleport(s, to)
+    ring(to, 0.8, [200, 130, 255], "glint")
+  }
+  fling(s, [f[0] * (to ? 14 : 24), 5, f[2] * (to ? 14 : 24)], to ? 0 : 2, 350)
+  trail(s, 500, "soul_0", [200, 130, 255])
+  return true
+}
+function useDecoys(s) {
+  s.invisUntil = now() + 1500
+  boost(s, 1.25, 1500)
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2
+    const p = [s.pos[0] + Math.cos(a) * 2, s.pos[1], s.pos[2] + Math.sin(a) * 2]
+    if (inArena(p, 0.35, zoneOf(s)) && bodyFree(p)) ghost(p, 2500)
+  }
+  ghost(s.pos, 2500)
+  burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "soul_0", 60, [200, 130, 255], { r: 1.5, h: 1, power: 4, size: 0.6 })
+  soundAt(s.pos, "warperPhase2", 0.8, 1.3)
+  big(s, "分身!", COL.purple, 36)
+  return true
+}
+
+// --- サンダー ---
+function useDive(s, d) {
+  const f = flat(d)
+  fling(s, [f[0] * 9, -28, f[2] * 9], 0, 200)
+  s.dive = now()
+  trail(s, 800, "z-particle", [255, 230, 90], 0.5)
+  soundAt(s.pos, "sweep6", 0.8, 0.8)
+  return true
+}
+function diveLand(s) {
+  const fresh = now() - s.dive < 3000
+  s.dive = 0
+  if (!fresh || s.role === "frozen") return
+  boost(s, 1.45, 2500)
+  for (const o of foes(s, 4)) slow(o, 0.5, 1000)
+  preset("stomp", s.pos, 1.5)
+  for (let i = 0; i < 3; i++) laterFor(s, i * 60, () => ring(s.pos, 1 + i * 1.3, [255, 230, 90], "glint", 0.5))
+  trail(s, 2500, "z-particle", [255, 230, 90], 0.5)
+  shake(s, 0.3, 200)
+  soundAt(s.pos, "zapAccent1", 0.6, 1.1)
+}
+function useBolt(s, d) {
+  const o = findSwap(s, d)
+  if (!o || allied(s, o) || o.role === "frozen" || o.safeUntil > now()) return "視線の先に敵がいない"
+  slow(o, 0.25, 1500, "Yellow Glass")
+  for (let i = 0; i < 3; i++) later(i * 80, () => beam(o.pos, [255, 240, 120], 50, 6))
+  preset("yellowFirecrackerLarge", o.pos)
+  shake(o, 0.6, 350)
+  soundAt(o.pos, "zapAccent2", 0.9, 0.9)
+  big(o, "落雷!", COL.gold, 40)
+  big(s, o.name.slice(0, 16) + " に落雷!", COL.gold, 32)
+  return true
+}
+
 // --- テレポーター ---
 function useBlink(s, d) {
   let to = null
@@ -1640,7 +1876,7 @@ function tickTemps() {
   const t = now()
   for (const g of temps) {
     if (g.until <= t) { removeTemp(g); g.done = true; continue }
-    if (!g.practice && (!M || M.phase !== "play")) continue
+    if (g.kind === "wall" || (!g.practice && (!M || M.phase !== "play"))) continue
     // 置いてある間、光を出し続けて場所を知らせる
     if (tickN % 5 === 0) burst([g.x, g.y + 0.1, g.z], g.kind === "pad" ? "arrow" : "z-particle", 8, g.kind === "pad" ? [90, 255, 150] : [255, 225, 90], { r: g.kind === "pad" ? 0.4 : 1.4, power: 3, size: 0.35, life: 0.8, dir1: [0, 0.8, 0], dir2: [0, 1.3, 0] })
     const owner = g.kind === "gate" ? P[g.owner] : null
