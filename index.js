@@ -15,10 +15,12 @@ const CFG = {
   // --- 主要座標 (変更したら !buildmap をもう一度実行する) ---
   // arena を変えると全体が動く。ほかは arena からのずれ。どれも内側の最小の角で、y は「床の上に立つ高さ」
   arena: { x: 0, y: 120, z: 0 },      // ネオンタワー
-  lobby: { dx: 42, dy: 10, dz: 9 },   // ロビー
-  box: { dx: 66, dy: 5, dz: 8 },      // クロスボックス (小)
-  shaft: { dx: 43, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
-  practice: { dx: 66, dy: 5, dz: 34 }, // 練習部屋
+  lobby: { dx: 62, dy: 10, dz: 9 },   // ロビー
+  box: { dx: 94, dy: 5, dz: 8 },      // クロスボックス (小)
+  shaft: { dx: 62, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
+  practice: { dx: 94, dy: 5, dz: 46 }, // 練習部屋
+  // ステージの縦横の倍率 (1 〜 1.5)。1.5 より大きくすると隣の建物と重なるので、上の位置も離すこと
+  wide: 1.5,
   // 天井の高さ (床から)。変更したら !buildmap をもう一度実行する。足場より低くはならない
   ceiling: { tower: 30, box: 22, shaft: 34, practice: 26, lobby: 12 },
 
@@ -63,7 +65,7 @@ const CFG = {
 // ロビーの内部はこの大きさに合わせて設計してある (変更不可)
 const LOBBY = 22
 const LOBBY_H = Math.max(8, CFG.ceiling.lobby)
-const MAP_VERSION = 6
+const MAP_VERSION = 7
 
 const COL = {
   white: "#ffffff", gray: "#aab4c2", gold: "#ffd34d", red: "#ff4d4d", orange: "#ff9a3d",
@@ -209,7 +211,7 @@ const MODE_KEYS = Object.keys(MODES)
 const ROLES = {
   lobby: { label: "待機中", color: COL.gray, tag: "" },
   practice: { label: "練習中", color: COL.green, tag: "[練習] " },
-  afk: { label: "休憩中", color: COL.dark, tag: "[休憩中] " },
+  afk: { label: "不参加", color: COL.dark, tag: "[不参加] " },
   oni: { label: "鬼", color: COL.red, tag: "[鬼] ", tint: "#ff3b3b", hat: ["Red Neon", 0.35], goal: "逃走者にタッチしろ!" },
   runner: { label: "逃走者", color: COL.blue, tag: "", goal: "鬼から逃げろ!" },
   frozen: { label: "氷漬け", color: COL.ice, tag: "[氷漬け] ", tint: "#7fdfff", goal: "" },
@@ -281,10 +283,11 @@ const FREE_KITS = KIT_KEYS.filter((k) => KITS[k].price === 0)
 
 // ステージ。plan は 11 章の設計図、座標はステージ内側の角から
 //   players = 投票が無いときに選ばれる人数、lead = 鬼や王冠の開始地点、watch = 観戦の開始地点
+// 座標は倍率 1 のときのもの (base が 1 辺)。下で CFG.wide 倍に広げる
 const STAGES = {
   tower: {
-    name: "ネオンタワー", color: COL.blue, icon: "Cyan Concrete", text: "40x40 の広いステージ。3階建ての塔と太い柱。5人以上向き。",
-    at: {}, size: 40, height: Math.max(22, CFG.ceiling.tower), plan: towerPlan, players: [5, 99], watch: [19.5, 17, 19.5],
+    name: "ネオンタワー", color: COL.blue, icon: "Cyan Concrete", text: "いちばん広いステージ。3階建ての塔と太い柱。5人以上向き。",
+    at: {}, base: 40, height: Math.max(22, CFG.ceiling.tower), plan: towerPlan, players: [5, 99], watch: [19.5, 17, 19.5],
     lead: [[19.5, 15, 18.5], [20.5, 15, 21.5], [18.5, 15, 21.5], [21.5, 15, 18.5]],
     spawns: [
       [2.5, 6, 2.5], [37.5, 6, 37.5], [36.5, 0, 3.5], [3.5, 0, 36.5], [20, 6, 1.5], [20, 6, 38.5], [1.5, 11, 20], [38.5, 11, 20],
@@ -292,8 +295,8 @@ const STAGES = {
     ],
   },
   box: {
-    name: "クロスボックス", color: COL.orange, icon: "Orange Concrete", text: "24x24 のせまい箱。橋と台が近く、休む間もない接近戦。2〜6人向き。",
-    at: CFG.box, size: 24, height: Math.max(14, CFG.ceiling.box), plan: boxPlan, players: [2, 7], watch: [12, 10, 12],
+    name: "クロスボックス", color: COL.orange, icon: "Orange Concrete", text: "中くらいの箱。橋と台を行き来する接近戦。2〜6人向き。",
+    at: CFG.box, base: 24, height: Math.max(14, CFG.ceiling.box), plan: boxPlan, players: [2, 7], watch: [12, 10, 12],
     lead: [[10.5, 10, 10.5], [13.5, 10, 13.5], [10.5, 10, 13.5], [13.5, 10, 10.5]],
     spawns: [
       [1.5, 0, 1.5], [22.5, 0, 22.5], [22.5, 0, 1.5], [1.5, 0, 22.5], [3.5, 9, 1.5], [20.5, 9, 22.5], [20.5, 9, 1.5], [3.5, 9, 22.5],
@@ -301,8 +304,8 @@ const STAGES = {
     ],
   },
   shaft: {
-    name: "ツインシャフト", color: COL.purple, icon: "Purple Concrete", text: "20x20 のせまくて高い縦穴。2本のらせん階段を上下に駆ける。2〜4人向き。",
-    at: CFG.shaft, size: 20, height: Math.max(26, CFG.ceiling.shaft), plan: shaftPlan, players: [2, 4], watch: [10, 23, 10],
+    name: "ツインシャフト", color: COL.purple, icon: "Purple Concrete", text: "いちばん小さくて高い縦穴。2本のらせん階段を上下に駆ける。2〜4人向き。",
+    at: CFG.shaft, base: 20, height: Math.max(26, CFG.ceiling.shaft), plan: shaftPlan, players: [2, 4], watch: [10, 23, 10],
     lead: [[8.5, 23, 8.5], [11.5, 23, 11.5], [8.5, 23, 11.5], [11.5, 23, 8.5]],
     spawns: [
       [1.5, 4, 1.5], [18.5, 4, 18.5], [18.5, 9, 1.5], [1.5, 9, 18.5], [12.5, 7, 9.5], [7.5, 7, 10.5], [9.5, 12, 6.5], [10.5, 12, 13.5],
@@ -311,6 +314,14 @@ const STAGES = {
   },
 }
 const STAGE_KEYS = Object.keys(STAGES)
+for (const k of STAGE_KEYS) {
+  const g = STAGES[k]
+  const grow = (p) => [p[0] * CFG.wide, p[1], p[2] * CFG.wide]
+  g.size = Math.round(g.base * CFG.wide)
+  g.watch = grow(g.watch)
+  g.lead = g.lead.map(grow)
+  g.spawns = g.spawns.map(grow)
+}
 
 // ----------------------------------------------------------------------------
 // 4. 状態と小道具
@@ -585,7 +596,7 @@ function newPlayer(id) {
     id, name: String(call("getEntityName", id) || "Player"), dbId: call("getPlayerDbId", id) || "",
     coins: 0, wins: 0, tags: 0, kits: FREE_KITS.slice(), kit: "spider",
     title: "rookie", titles: ["rookie"], st: newStats(), saved: {}, canSave: false, prev: null,
-    afk: false, inMatch: false, role: "lobby", pos: call("getPosition", id) || [0, 0, 0],
+    afk: false, joinAt: 0, inMatch: false, role: "lobby", pos: call("getPosition", id) || [0, 0, 0],
     opts: {}, look: {}, move: {}, hold: null, hudText: "", hudDirty: true, board: "", flash: "", flashUntil: 0,
     lastAlt: 0, cdMsgAt: 0, creative: false, bouncedAt: 0, flingId: 0,
     ready: false, arrow: false, shopAt: 0, ...freshMatchState("spider"),
@@ -752,10 +763,11 @@ function updateHud(s) {
   const row = (k, v, c) => rows.push(txt(k + "  ", COL.gray), txt(v + "\n", c))
   let top = null
   if (s.practice) {
-    const wait = M ? "試合中 (次の試合から参加)" : lobbyStatus()
+    const wait = s.afk ? "参加しない" : M ? "試合中 (次の試合から参加)" : lobbyStatus()
+    const soon = lobbyEndsAt && !s.afk
     row("モード", "練習部屋", COL.green)
-    row("次の試合", wait, lobbyEndsAt ? COL.green : COL.gray)
-    top = [txt(lobbyEndsAt ? "練習部屋  試合開始まで " : "練習部屋  ", COL.white, 20, true), txt(wait, lobbyEndsAt ? COL.green : COL.gray, 20, true)]
+    row("次の試合", wait, soon ? COL.green : COL.gray)
+    top = [txt(soon ? "練習部屋  試合開始まで " : "練習部屋  ", COL.white, 20, true), txt(s.afk ? "試合への参加 OFF" : wait, soon ? COL.green : COL.gray, 20, true)]
   } else if (M && M.phase !== "result") {
     const mode = MODES[M.mode]
     const bomb = M.mode === "hot_potato" && !M.solo
@@ -1998,6 +2010,23 @@ const LOBBY_ITEMS = [
   { item: "Star Alloy", name: "称号", does: "開く", page: "title" },
   { item: "Iron Sword", name: "練習部屋", does: "入る", run: (s) => enterPractice(s) },
 ]
+// 試合に参加するかどうかの切り替え。ロビーは 6 番、練習部屋は 5 番に置く
+function giveJoinItem(s) {
+  call("setItemSlot", s.id, s.practice ? 4 : LOBBY_ITEMS.length, s.afk ? "Gray Concrete" : "Lime Concrete", null, {
+    customDisplayName: "試合への参加: " + (s.afk ? "OFF" : "ON"),
+    customDescription: "右クリックで切り替え。OFF の間は、練習部屋にいても試合に呼ばれない",
+  })
+}
+function toggleJoin(s) {
+  if (now() - s.joinAt < 300) return   // 1 回の右クリックが二重に届いても、元に戻さない
+  s.joinAt = now()
+  s.afk = !s.afk
+  s.hudDirty = true
+  if (!s.inMatch) { applyLook(s); updateBoard(s); if (mapReady) giveJoinItem(s) }
+  small(s, "試合への参加: " + (s.afk ? "OFF" : "ON"), s.afk ? COL.gray : COL.green)
+  sound(s, "uiClick", 0.4, s.afk ? 0.8 : 1.2)
+  say(s, s.afk ? "次の試合から参加しません。もう一度切り替えると戻ります" : "次の試合から参加します", COL.gray)
+}
 const isBuilder = (s) => !s.inMatch && !s.practice && isAdmin(s) && call("getClientOption", s.id, "creative") === true
 function enterLobby(s) {
   quitPractice(s)
@@ -2025,6 +2054,7 @@ function enterLobby(s) {
   opt(s, "visionMinLightColour", "#8c8c8c")
   call("clearInventory", s.id)
   LOBBY_ITEMS.forEach((k, i) => call("setItemSlot", s.id, i, k.item, null, { customDisplayName: k.name, customDescription: "右クリックで" + k.does }))
+  giveJoinItem(s)
   call("setSelectedInventorySlotI", s.id, 0)
   call("setHealth", s.id, 100)
   const i = all().indexOf(s)
@@ -2088,12 +2118,13 @@ function enterPractice(s, key) {
   holdAt(s, at(ROOM.at, ROOM.spawn[0] - 2 + (all().indexOf(s) % 5), ROOM.spawn[1], ROOM.spawn[2]), true)
   call("setCameraDirection", s.id, [0, 0, -1])
   big(s, "練習部屋", COL.green, 48, 1500)
-  say(s, "能力のアイテムは右クリックで使います。常時型のKitは、空中でもう一度ジャンプすると移動技が出ます。Kitは持っていない物も選べます。試合が始まると自動で移動します。", COL.gray)
+  say(s, "能力のアイテムは右クリックで使います。常時型のKitは、空中でもう一度ジャンプすると移動技が出ます。Kitは持っていない物も選べます。" + (s.afk ? "試合への参加はOFFなので、ここにいられます。" : "試合が始まると自動で移動します。ずっと練習したいときは、5番のアイテムで参加をOFFにしてください。"), COL.gray)
 }
 // ホットバー 3 番と 4 番、ショップの表示を今の Kit に合わせる
 function practiceTools(s) {
   call("setItemSlot", s.id, 2, "Gold Coin", null, { customDisplayName: "Kitを変える", customDescription: "右クリックで開く" })
   call("setItemSlot", s.id, 3, "Red Concrete", null, { customDisplayName: "ロビーへ戻る", customDescription: "右クリックで戻る" })
+  giveJoinItem(s)
   refreshPracticeShop(s)
   applyLook(s)
   s.hudDirty = true
@@ -2207,7 +2238,7 @@ function frame(add, size, height, list) {
 
 // --- ネオンタワー ---
 function towerPlan() {
-  const S = STAGES.tower.size
+  const S = STAGES.tower.base
   const { ops, rot, add, both, deck } = draft(S, STAGES.tower.height)
   add(0, -1, 0, S - 1, -1, S - 1, "Cyan Neon")
   add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
@@ -2241,7 +2272,7 @@ function towerPlan() {
   both(8, 17, 8, 10, 17, 10, "Purple Neon")
   both(9, 17, 9, 9, 17, 9, "White Concrete")
   // 3 階から柱の上への飛び石
-  both(14, 15, 14, 15, 15, 15, "White Neon")
+  both(14, 15, 14, 16, 15, 16, "White Neon")
   both(11, 16, 11, 12, 16, 12, "White Neon")
 
   // 向かい合う 2 すみの台 (高さ 5) と階段。色で方角が分かる
@@ -2272,7 +2303,7 @@ function towerPlan() {
 
 // --- クロスボックス (せまい箱。中央の台・四方の足場・上の通路が近い) ---
 function boxPlan() {
-  const S = STAGES.box.size
+  const S = STAGES.box.base
   const { ops, add, both, deck } = draft(S, STAGES.box.height)
   add(0, -1, 0, S - 1, -1, S - 1, "Orange Neon")
   add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
@@ -2293,7 +2324,7 @@ function boxPlan() {
   both(9, 8, 3, 10, 8, 3, "Light Gray Concrete")
   both(0, 8, 0, 23, 8, 2, "Cyan Concrete")
   both(0, 8, 2, 23, 8, 2, "Cyan Neon")
-  both(12, 8, 4, 12, 8, 7, "White Neon")      // 展望台への平均台
+  both(12, 8, 4, 12, 8, 8, "White Neon")      // 展望台への平均台
   // 横の足場 (高さ 6) と橋
   both(0, 6, 9, 2, 6, 14, "Magenta Neon")
   both(0, 6, 10, 1, 6, 13, "Light Gray Concrete")
@@ -2309,7 +2340,7 @@ function boxPlan() {
 
 // --- ツインシャフト (せまい縦穴。2 本のらせん階段が壁を登り、途中の輪とつながる) ---
 function shaftPlan() {
-  const S = STAGES.shaft.size
+  const S = STAGES.shaft.base
   const { ops, add, both, deck } = draft(S, STAGES.shaft.height)
   add(0, -1, 0, S - 1, -1, S - 1, "Purple Neon")
   add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
@@ -2384,7 +2415,7 @@ function practicePlan() {
 
 // --- ロビー (中央に Kit ショップ、左右に投票と練習部屋の案内役) ---
 // 到着地点の床。checkMap が建築済みかどうかの目印に使うので、マップの版を上げたら色も変える
-const SPAWN_BLOCK = "White Neon"
+const SPAWN_BLOCK = "Blue Neon"
 
 function lobbyPlan() {
   const ops = []
@@ -2432,30 +2463,43 @@ const NPCS = [
 // ----------------------------------------------------------------------------
 // 12. 自動建築 (!buildmap)
 // ----------------------------------------------------------------------------
-// 前に建てた天井の高さ (CFG.ceiling と同じ形)。同じ場所に建てた記録が無ければ空
-function oldCeiling() {
-  const old = String(call("getLobbyDbValue", "pta_map") || "").split(",")
-  const cur = mapKey().split(",")
-  const keys = Object.keys(CFG.ceiling)
-  const n = cur.length - keys.length
-  const out = {}
-  if (old.length === cur.length && old.slice(1, n).join() === cur.slice(1, n).join()) keys.forEach((k, i) => { out[k] = Number(old[n + i]) || 0 })
-  return out
+// 設計図を縦横 CFG.wide 倍に広げる。隣り合う物は、広げた後も隣り合ったままになる
+function grow(ops, base, size) {
+  const k = size / base
+  const edge = (v) => (v * 2 <= base ? Math.round(v * k) : size - Math.round((base - v) * k))   // 端数は中心をはさんで対称に丸める
+  const lo = (v) => (v < 0 ? -1 : v >= base ? size : edge(v))
+  const hi = (v) => (v < 0 ? -1 : v >= base ? size : edge(v + 1) - 1)
+  return ops.map((o) => [lo(o[0]), o[1], lo(o[2]), hi(o[3]), o[4], hi(o[5]), o[6]])
 }
-// was = 前の天井の高さ。今より高ければ、余った壁と天井をその高さまで空気に戻す
-function region(base, size, h, plan, was) {
+function region(base, size, h, plan) {
   const s = size + 2
-  const top = Math.max(h, was || 0) + 2
-  return { base, s, h: top, plan, cells: new Array(s * s * top).fill(0), names: ["Air"], op: 0 }
+  return { base, s, h: h + 2, plan, cells: new Array(s * s * (h + 2)).fill(0), names: ["Air"], op: 0, y: null }
 }
+// 前の版や前の設定で同じ arena に建てた建物。今の建物と重ならない所を空気に戻す
+function oldRegions() {
+  const k = String(call("getLobbyDbValue", "pta_map") || "").split(",").map(Number)
+  const a = CFG.arena
+  if (k.length < 16 || k.some((v) => !isFinite(v)) || k[1] !== a.x || k[2] !== a.y || k[3] !== a.z) return []
+  const h = [22, 14, 26, 14, 8].map((v, i) => Math.max(v, k[16 + i] || 0))   // tower, box, shaft, practice, lobby
+  const w = k[21] || 1
+  return [[0, 40 * w, h[0]], [7, 24 * w, h[1]], [10, 20 * w, h[2]], [13, 24, h[3]], [4, 22, h[4]]].map(([i, size, top]) => ({
+    base: i ? [a.x + k[i], a.y + k[i + 1], a.z + k[i + 2]] : [a.x, a.y, a.z],
+    s: Math.round(size) + 2, h: top + 2, plan: [], op: 0, old: true,
+  }))
+}
+const covers = (r, x, y, z) => x >= r.base[0] - 1 && x < r.base[0] - 1 + r.s && z >= r.base[2] - 1 && z < r.base[2] - 1 + r.s && y >= r.base[1] - 1 && y < r.base[1] - 1 + r.h
 function startBuild(s) {
   if (build) return say(s, "すでに建築中です (" + buildPercent() + "%)", COL.gray)
   if (M) return say(s, "試合中は建築できません。!stop で終了してください", COL.red)
-  const was = oldCeiling()
   build = {
     by: s.id, phase: "plan", at: 0, placed: 0, skipped: 0, done: 0, total: 0, jobs: [], waitSince: 0,
-    regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan(), was.lobby), ...STAGE_KEYS.map((k) => region(at(STAGES[k].at, 0, 0, 0), STAGES[k].size, STAGES[k].height, STAGES[k].plan(), was[k])),
-      region(at(ROOM.at, 0, 0, 0), ROOM.size, ROOM.height, practicePlan(), was.practice)],
+    regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan()), ...STAGE_KEYS.map((k) => region(at(STAGES[k].at, 0, 0, 0), STAGES[k].size, STAGES[k].height, grow(STAGES[k].plan(), STAGES[k].base, STAGES[k].size))),
+      region(at(ROOM.at, 0, 0, 0), ROOM.size, ROOM.height, practicePlan())],
+  }
+  build.fresh = build.regions.slice()
+  for (const r of oldRegions()) {
+    const [x, y, z] = r.base
+    if (!build.fresh.some((n) => covers(n, x - 1, y - 1, z - 1) && covers(n, x + r.s - 2, y + r.h - 2, z + r.s - 2))) build.regions.push(r)
   }
   lobbyEndsAt = 0
   for (const o of trainees()) enterLobby(o)
@@ -2474,11 +2518,16 @@ function planStep() {
       const [x1, y1, z1, x2, y2, z2, name] = r.plan[r.op]
       let c = r.names.indexOf(name)
       if (c < 0) c = r.names.push(name) - 1
-      for (let y = y1 + 1; y <= y2 + 1; y++) for (let z = z1 + 1; z <= z2 + 1; z++) {
-        const row = (y * r.s + z) * r.s
-        for (let x = x1 + 1; x <= x2 + 1; x++) r.cells[row + x] = c
+      // 大きな直方体は、1 段ずつ数 tick に分けて塗る
+      for (let y = r.y === null ? y1 + 1 : r.y; y <= y2 + 1; y++) {
+        if (budget <= 0) { r.y = y; return }
+        for (let z = z1 + 1; z <= z2 + 1; z++) {
+          const row = (y * r.s + z) * r.s
+          for (let x = x1 + 1; x <= x2 + 1; x++) r.cells[row + x] = c
+        }
+        budget -= (x2 - x1 + 1) * (z2 - z1 + 1)
       }
-      budget -= (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1)
+      r.y = null
     }
   }
   // 2 段目: チャンク (32 ブロック) ごとの作業に分ける
@@ -2513,7 +2562,8 @@ function placeStep() {
     for (; j.i < j.n && put > 0 && scan > 0; j.i++, scan--, build.done++) {
       if ((scan & 63) === 0 && api.isNearInterrupt()) return
       const x = j.a[0] + (j.i % w), z = j.a[2] + (fl(j.i / w) % d), y = j.a[1] + fl(j.i / (w * d))
-      const want = j.r.names[j.r.cells[((y - j.lo[1]) * j.r.s + z - j.lo[2]) * j.r.s + x - j.lo[0]]]
+      if (j.r.old && build.fresh.some((r) => covers(r, x, y, z))) continue
+      const want = j.r.old ? "Air" : j.r.names[j.r.cells[((y - j.lo[1]) * j.r.s + z - j.lo[2]) * j.r.s + x - j.lo[0]]]
       const have = call("getBlock", x, y, z)
       if (have === want) continue
       if (have === "Unloaded") break
@@ -2562,7 +2612,7 @@ function finishBuild() {
   removeNpc()
   if (mapReady) for (const s of all()) enterLobby(s)
 }
-const mapKey = () => [MAP_VERSION].concat(...[CFG.arena, CFG.lobby, CFG.box, CFG.shaft, CFG.practice, CFG.ceiling].map((o) => Object.keys(o).map((k) => o[k]))).join(",")
+const mapKey = () => [MAP_VERSION].concat(...[CFG.arena, CFG.lobby, CFG.box, CFG.shaft, CFG.practice, CFG.ceiling].map((o) => Object.keys(o).map((k) => o[k])), CFG.wide).join(",")
 
 // 建築済みかどうか。保存した印が無くても、ロビーの床があれば建築済みとみなす
 function checkMap() {
@@ -2730,10 +2780,11 @@ function rightClick(id, target) {
   const slot = call("getSelectedInventorySlotI", id)
   if (s.practice && slot === 2) return openShop(s, "practice")
   if (s.practice && slot === 3) return enterLobby(s)
+  if (s.practice && slot === 4) return toggleJoin(s)
   if (s.inMatch || s.practice) return useItem(s, slot === 0 && byItem(KITS[s.mKit]) ? "main" : "sub")
   if (!mapReady) return
   const k = (target && NPCS.filter((n) => npcIds[n.key] === target)[0]) || LOBBY_ITEMS[slot]
-  if (!k) return
+  if (!k) return slot === LOBBY_ITEMS.length ? toggleJoin(s) : undefined
   if (k.run) k.run(s)
   else openShop(s, k.page)
 }
@@ -2792,7 +2843,7 @@ const findKit = (w) => KIT_KEYS.filter((k) => k === w || KITS[k].name === w)[0]
 
 const COMMANDS = {
   help(s) {
-    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  休憩の切り替え", COL.gray)
+    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  試合への参加の切り替え", COL.gray)
     say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + MODES[k].name).join("  "), COL.gray)
     say(s, "ステージ: " + STAGE_KEYS.map((k, i) => (i + 1) + "=" + STAGES[k].name).join("  "), COL.gray)
     if (isAdmin(s)) say(s, "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug", COL.gold)
@@ -2825,12 +2876,7 @@ const COMMANDS = {
     enterPractice(s, key)
   },
   stats(s) { say(s, "コイン " + s.coins + "   勝利 " + s.wins + "   タッチ " + s.tags + "   最高 " + s.st.bestStreak + "連勝   Kit " + s.kits.length + "/" + KIT_KEYS.length + "   称号 " + s.titles.length + "/" + TITLES.length, COL.gold) },
-  afk(s) {
-    s.afk = !s.afk
-    s.hudDirty = true
-    if (!s.inMatch) applyLook(s)
-    say(s, s.afk ? "休憩中にしました。次の試合には参加しません" : "休憩を終わりました", COL.gray)
-  },
+  afk: toggleJoin,
 }
 const ADMIN_COMMANDS = {
   buildmap(s) { startBuild(s) },

@@ -25,6 +25,7 @@ class Sim {
     this.db = o.db || {}
     this.lobbyDb = o.lobbyDb || {}
     this.owner = o.owner || null
+    this.wide = o.wide
     this.loadRadius = o.loadRadius || Infinity
     this.players = {}
     this.meshes = {}
@@ -61,7 +62,7 @@ class Sim {
         }
       },
     })
-    vm.runInContext(SRC, this.ctx, { filename: "index.js" })
+    vm.runInContext((this.wide ? SRC.replace(/wide: [\d.]+/, "wide: " + this.wide) : SRC), this.ctx, { filename: "index.js" })
     this.eval = (code) => vm.runInContext(code, this.ctx)
   }
   cb(name, ...args) { return this.ctx[name] ? this.ctx[name](...args) : undefined }

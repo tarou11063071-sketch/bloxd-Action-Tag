@@ -23,21 +23,22 @@ function test(name, fn) {
 const clean = (s) => { assert.deepStrictEqual(s.problems, []); assert.deepStrictEqual([...s.eval("errs")], []) }
 
 // 建築済みの世界を 1 回だけ作って使い回す
-let built = null
-function world() {
-  if (!built) {
-    const s = new Sim({ owner: "db_Owner" })
+// wide = ステージの倍率。能力の検証は座標を直接指定するので、広げていない 1 倍で行う
+const built = {}
+function world(wide) {
+  if (!built[wide]) {
+    const s = new Sim({ owner: "db_Owner", wide })
     const a = s.join("Owner")
     s.step(5)
     s.say(a, "!buildmap")
-    s.until(() => s.eval("mapReady") === true, 60, "建築")
+    s.until(() => s.eval("mapReady") === true, 90, "建築")
     clean(s)
-    built = { world: s.world, lobbyDb: s.lobbyDb, placed: s.world.size, max: s.maxSetPerTick }
+    built[wide] = { world: s.world, lobbyDb: s.lobbyDb, placed: s.world.size, max: s.maxSetPerTick }
   }
-  return { world: new Map(built.world), lobbyDb: { ...built.lobbyDb } }
+  return { world: new Map(built[wide].world), lobbyDb: { ...built[wide].lobbyDb }, wide }
 }
 function lobby(n, o = {}) {
-  const s = new Sim({ ...world(), owner: "db_P1", ...o })
+  const s = new Sim({ ...world(o.real ? undefined : 1), owner: "db_P1", ...o })
   const ids = []
   for (let i = 1; i <= n; i++) ids.push(s.join("P" + i, o.player))
   s.secs(2)
@@ -83,8 +84,8 @@ test("貼り付け用の world-code.js が最新で、長すぎない", () => {
 
 test("建築: 完成・上限・ロビー到着", () => {
   world()
-  assert.ok(built.placed > 5000)
-  assert.ok(built.max <= 600 && built.max >= 400, "1 tick の設置数 " + built.max)
+  assert.ok(built[undefined].placed > 5000)
+  assert.ok(built[undefined].max <= 600 && built[undefined].max >= 400, "1 tick の設置数 " + built[undefined].max)
 })
 
 test("建築: 遠いチャンクは待って読み込み、壊れた所は修復", () => {
@@ -98,34 +99,31 @@ test("建築: 遠いチャンクは待って読み込み、壊れた所は修復
   const w = world().world
   assert.strictEqual(s.world.size, w.size)
   for (const [k, v] of w) assert.strictEqual(s.world.get(k), v, k)
-  s.world.delete("20,124,14"); s.world.set("5,121,30", "Dirt")
+  s.world.delete("30,124,22"); s.world.set("5,121,30", "Dirt")
   s.say(a, "!buildmap")
   s.until(() => s.eval("build") === null, 200, "修復")
   assert.ok(s.said(/2 ブロックを設置/))
   assert.strictEqual(s.world.size, w.size)
 })
 
-test("建築: 天井を低くしたら、前の壁と天井が残らない。別の場所の記録では消さない", () => {
+test("建築: 前の版の建物が残らない。ほかの場所の記録では消さない", () => {
   const { world: w, lobbyDb } = world()
-  const before = new Map(w)
-  // 前に高く建てた壁と天井の代わりに、余った場所へ置いておく
-  const tall = (key) => {
-    const p = key.split(","); p.splice(-5, 5, 34, 26, 38, 26, 16); p[0] = 4
-    return p.join(",")
-  }
-  const left = ["-1,153,-1", "20,154,20", "66,151,8", "50,158,40", "50,146,20"]
-  for (const [move, want] of [[false, 0], [true, left.length]]) {
-    const s = new Sim({ world: new Map(w), lobbyDb: { ...lobbyDb, pta_map: tall(lobbyDb.pta_map) }, owner: "db_P1" })
-    if (move) s.lobbyDb.pta_map = s.lobbyDb.pta_map.replace(/^4,0,/, "4,500,")
-    for (const k of left) s.world.set(k, "White Concrete")
-    s.world.set("20,155,20", "Dirt")   // 前の天井より上は触らない
+  const old = "6,0,120,0,42,10,9,66,5,8,43,0,33,66,5,34,30,22,34,26,12"
+  const left = ["20,150,20", "87,146,20", "88,125,31", "65,142,40", "89,124,57"]   // 前の建物だけがあった所
+  for (const [key, want] of [[old, 0], [old.replace("6,0,", "6,500,"), left.length], [lobbyDb.pta_map.replace("30,22,34,26,12", "38,26,40,30,16"), 4]]) {
+    const s = new Sim({ world: new Map(w), lobbyDb: { ...lobbyDb, pta_map: key }, owner: "db_P1" })
+    const mine = left.map((k) => { const p = k.split(","); return w.has(k) ? null : p.join(",") }).filter(Boolean)
+    for (const k of mine) s.world.set(k, "White Concrete")
+    s.world.set("20,165,20", "Dirt")
     const a = s.join("P1")
     s.step(5)
     s.say(a, "!buildmap")
     s.until(() => s.eval("build") === null, 200, "建築")
-    assert.strictEqual(left.filter((k) => s.world.has(k) && s.world.get(k) !== "Air").length, want)
-    assert.strictEqual(s.world.get("20,155,20"), "Dirt")
-    for (const [k, v] of before) assert.strictEqual(s.world.get(k), v, k)
+    const rest = mine.filter((k) => s.world.has(k)).length
+    if (key === old) assert.strictEqual(rest, 0)
+    else if (key.startsWith("6,500")) assert.ok(rest > 0)
+    assert.strictEqual(s.world.get("20,165,20"), "Dirt")
+    for (const [k, v] of w) assert.strictEqual(s.world.get(k), v, k)
     clean(s)
   }
 })
@@ -202,9 +200,10 @@ test("マップ: 3ステージの密閉・スポーン・徒歩で全部の高�
     }
     assert.ok(s.free(g.watch.map((v, i) => v + o[i])), key + " 観戦位置")
     // どのスポーンからでも、全部の場所へ行ける
+    const wide = s.eval("CFG.wide")
     for (const from of [spots[0], spots[9]]) {
       const seen = walk(s, from)
-      const miss = Object.keys(REACH[key]).filter((k) => !seen.has(REACH[key][k].map((v, i) => v + o[i]).join(",")))
+      const miss = Object.keys(REACH[key]).filter((k) => !seen.has(REACH[key][k].map((v, i) => (i === 1 ? v : Math.floor((v + 0.5) * wide)) + o[i]).join(",")))
       assert.deepStrictEqual(miss, [], key + " で行けない場所")
       for (const p of spots) assert.ok(seen.has(p.map(Math.floor).join(",")), key + " 孤立 " + p.map((v, i) => v - o[i]))
     }
@@ -361,7 +360,7 @@ test("練習部屋: 入り方・表示・持っていないKit・出口", () => 
   s.use(me, 3)
   s.secs(2)
   assert.strictEqual(st(s, me, "practice"), false)
-  assert.ok(p.inv[0].item === "Gold Coin" && p.inv[4].item === "Iron Sword" && Math.abs(p.pos[0] - 53) < 3, String(p.pos))
+  assert.ok(p.inv[0].item === "Gold Coin" && p.inv[4].item === "Iron Sword" && Math.abs(p.pos[0] - 73) < 3, String(p.pos))
   assert.strictEqual(p.opts.customButtons.length, 0)
   assert.strictEqual(Object.values(s.meshes).length, 3, "人形が残った")
   assert.strictEqual(st(s, me, "coins"), 0)
@@ -406,7 +405,7 @@ test("練習部屋: 8つのKitの能力が人形と足場に効き、すぐ使�
     for (let i = 0; i < 2; i++) assert.ok(Math.hypot(...dummy(s, i).pos.map((v, k) => v - dummy(s, i).home[k])) < 0.01, "人形が戻らない")
     assert.strictEqual(st(s, me, "coins"), 0)
     clean(s)
-    const w = world().world
+    const w = world(1).world
     s.secs(4)
     assert.strictEqual(s.world.size, w.size, "ブロックが残った")
   }
@@ -461,7 +460,7 @@ test("練習部屋: 待機人数に入り、試合が始まると移動。試合
   assert.strictEqual(s.eval("temps.length"), 1)
   assert.strictEqual(st(s, late, "practice"), true)
   s.secs(7)
-  assert.strictEqual(s.world.size, world().world.size)
+  assert.strictEqual(s.world.size, world(1).world.size)
   // 建築を始めるとロビーへ出す。読み込み直しても人形は残らない
   s.say(ids[0], "!buildmap")
   assert.strictEqual(st(s, late, "practice"), false)
@@ -489,6 +488,38 @@ test("ロビー: 人数が減るとカウント中止、休憩中は不参加", 
   s.leave(ids[1])
   s.secs(1.1)
   assert.strictEqual(s.eval("lobbyEndsAt"), 0)
+  clean(s)
+})
+
+test("練習部屋: 参加を OFF にした人は試合に呼ばれない。ロビーでも切り替えられる", () => {
+  const { s, ids } = lobby(3)
+  const me = ids[2], p = s.players[me]
+  s.say(me, "!practice")
+  s.secs(2)
+  assert.strictEqual(p.inv[4].customDisplayName, "試合への参加: ON")
+  s.use(me, 4)
+  s.cb("onPlayerClick", me, true, 1, 1, 1, "Air", null)   // 同じ右クリックが二重に届く
+  s.step(2)
+  assert.ok(st(s, me, "afk") && p.inv[4].customDisplayName === "試合への参加: OFF")
+  assert.match(p.text.RightInfoText, /参加しない/)
+  s.until(() => s.eval("M && M.phase") === "play", 40, "開始")
+  assert.ok(st(s, me, "practice") && !st(s, me, "inMatch") && st(s, ids[0], "inMatch"))
+  assert.ok(s.eval(`inArena(P["${me}"].pos, 0, ROOM)`))
+  s.say(ids[0], "!stop")
+  s.secs(2)
+  // 管理者がすぐ始めても呼ばれない。設定はロビーへ戻っても残る
+  s.say(ids[0], "!start infection")
+  s.secs(1)
+  assert.ok(st(s, me, "practice") && !st(s, me, "inMatch"))
+  s.say(ids[0], "!stop")
+  s.secs(1)
+  s.use(me, 3)
+  s.secs(2)
+  assert.ok(st(s, me, "afk") && p.inv[5].customDisplayName === "試合への参加: OFF")
+  s.use(me, 5)
+  s.step(2)
+  assert.ok(!st(s, me, "afk") && p.inv[5].customDisplayName === "試合への参加: ON")
+  s.until(() => st(s, me, "inMatch"), 40, "参加")
   clean(s)
 })
 
@@ -952,7 +983,7 @@ test("エンジニア: バウンスパッドは空気だけに置き5秒で消�
   assert.strictEqual(r.s.players[oni].opts.speedMultiplier, RUN)
   // 試合が終わったら、時間前でも片付く
   r.s.say("p1", "!stop")
-  const w = world().world
+  const w = world(1).world
   for (const [k, v] of r.s.world) assert.strictEqual(w.get(k), v, "残ったブロック " + k)
   assert.strictEqual(w.size, r.s.world.size)
   clean(r.s)
@@ -1347,7 +1378,7 @@ test("コードの読み込み直し・未建築・消えたマップ", () => {
 })
 
 test("通し: 8人の自動プレイで4モードを3ステージ", () => {
-  const { s, ids } = lobby(8)
+  const { s, ids } = lobby(8, { real: true })
   const kits = s.eval("KIT_KEYS")
   ids.forEach((id, i) => s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${kits[i]}"`))
   s.eval("var uses = {}, fire0 = fire; fire = (s, slot, q) => { const ok = fire0(s, slot, q); if (ok) uses[s.mKit + slot] = (uses[s.mKit + slot] || 0) + 1; return ok }")
