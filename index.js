@@ -253,34 +253,34 @@ const KITS = {
   },
   frost: {
     name: "フロスト", price: 250, color: COL.ice, icon: "Ice", passive: "なし",
-    main: { name: "アイスブリッジ", item: "Ice", cd: 4500, text: "前へ氷の道を3.5秒かけて加速。地上なら坂、空中なら橋になる", use: useBridge },
-    sub: { name: "氷結波", item: "Snow", cd: 14000, text: "前方10ブロックの敵を2.5秒 強スロー", use: useFrostWave },
+    main: { name: "アイスブリッジ", item: "Ice", cd: 4500, text: "前へ長い氷の道を4秒かけて大きく加速。地上なら坂、空中なら橋になる", use: useBridge },
+    sub: { name: "氷結波", item: "Snow", cd: 14000, text: "前方14ブロックの敵を3.5秒 強スロー", use: useFrostWave },
   },
   guardian: {
     name: "ガーディアン", price: 250, color: COL.blue, icon: "Iron Bar", passive: "なし",
-    main: { name: "ガードウォール", item: "Iron Bar", cd: 6000, text: "目の前に3x3の壁を3秒出して道をふさぐ", use: useWall },
-    sub: { name: "バリア", item: "Moonstone Fragment", cd: 18000, text: "2秒間 タッチを受けない", use: useBarrier },
+    main: { name: "ガードウォール", item: "Iron Bar", cd: 6000, text: "目の前に横5 高さ4の壁を4.5秒出して道をふさぐ", use: useWall },
+    sub: { name: "バリア", item: "Moonstone Fragment", cd: 18000, text: "3.5秒間 タッチを受けず、足も速くなる", use: useBarrier },
   },
   magnet: {
     name: "マグネット", price: 300, color: COL.red, icon: "Rubellite", passive: "なし",
-    main: { name: "マグネット・ダッシュ", item: "Rubellite", cd: 4000, text: "見ている相手や仲間へ一気に飛ぶ (18ブロック)", use: useMagnetDash },
-    sub: { name: "磁場", item: "Rubellite Fragment", cd: 13000, text: "周囲9ブロックの敵を、追う側なら引き寄せ、逃げる側なら押し返す", use: useField },
+    main: { name: "マグネット・ダッシュ", item: "Rubellite", cd: 4000, text: "見ている相手や仲間へ一気に飛び、2.5秒加速 (26ブロック)", use: useMagnetDash },
+    sub: { name: "磁場", item: "Rubellite Fragment", cd: 13000, text: "周囲13ブロックの敵を、追う側なら引き寄せ、逃げる側なら押し返す。さらに1.5秒スロー", use: useField },
   },
   // --- 常時型 ---
   glider: {
     name: "グライダー", price: 250, color: COL.white, icon: "Diamond Fragment", passive: "落下ダメージ無効", noFall: true,
-    main: { name: "グライド", item: "Diamond Fragment", cd: 0, air: 1, text: "2.5秒間、見ている向きへ滑空する", use: useGlide },
-    sub: { name: "上昇気流", item: "Leather", cd: 11000, text: "自分と周囲5ブロックの仲間を高く打ち上げる", use: useUpdraft },
+    main: { name: "グライド", item: "Diamond Fragment", cd: 0, air: 1, text: "4秒間、見ている向きへ速く滑空する", use: useGlide },
+    sub: { name: "上昇気流", item: "Leather", cd: 11000, text: "自分と周囲8ブロックの仲間をとても高く打ち上げ、4秒加速", use: useUpdraft },
   },
   phantom: {
     name: "ファントム", price: 300, color: COL.purple, icon: "Amethite", passive: "なし",
-    main: { name: "すり抜けダッシュ", item: "Amethite", cd: 0, air: 1, text: "前へ突進。目の前に壁があれば通り抜ける", use: usePhase },
-    sub: { name: "分身", item: "Amethite Fragment", cd: 14000, text: "分身を5体残し、自分は1.5秒 透明になる", use: useDecoys },
+    main: { name: "すり抜けダッシュ", item: "Amethite", cd: 0, air: 1, text: "前へ鋭く突進。目の前に壁があれば厚さ7ブロックまで通り抜ける", use: usePhase },
+    sub: { name: "分身", item: "Amethite Fragment", cd: 14000, text: "分身を8体残し、自分は3秒 透明になって加速", use: useDecoys },
   },
   thunder: {
     name: "サンダー", price: 300, color: COL.gold, icon: "Gold Bar", passive: "落下ダメージ無効", noFall: true,
-    main: { name: "急降下", item: "Gold Bar", cd: 0, air: 1, text: "真下へ急降下。着地すると2.5秒加速し、近くの敵を1秒遅くする", use: useDive },
-    sub: { name: "落雷", item: "Gold Fragment", cd: 13000, text: "見ている敵を1.5秒 強スロー (18ブロック)", use: useBolt },
+    main: { name: "急降下", item: "Gold Bar", cd: 0, air: 1, text: "真下へ急降下。着地すると4秒大きく加速し、周囲6ブロックの敵を2秒 スロー", use: useDive },
+    sub: { name: "落雷", item: "Gold Fragment", cd: 13000, text: "見ている敵とその周囲5ブロックの敵を2.5秒 強スロー (26ブロック)", use: useBolt },
   },
   runner: {
     name: "ランナー", price: 0, color: COL.green, icon: "Raw Voltite", passive: "移動が少し速い", speed: 1.06,
@@ -1488,30 +1488,30 @@ function useBridge(s, d) {
   const ground = onGround(s)
   const y = ground ? fl(s.pos[1] + 0.05) : fl(s.pos[1]) - 1
   const cells = []
-  for (let i = 0; i < 9; i++) for (const w of [-0.5, 0.5]) {
+  for (let i = 0; i < 13; i++) for (const w of [-0.5, 0.5]) {
     const k = i + (ground ? 1.3 : 0)
     cells.push([fl(s.pos[0] + f[0] * k - f[2] * w), y + (ground ? fl(i / 2) : 0), fl(s.pos[2] + f[2] * k + f[0] * w)])
   }
-  if (!placeSolid(s, cells, "Ice", 3500)) return "ここには置けない"
-  boost(s, 1.25, 2500)
-  for (const i of [2, 8, 16]) burst([cells[i][0] + 0.5, cells[i][1] + 1.1, cells[i][2] + 0.5], "square_particle", 16, [190, 235, 255], { r: 0.8, power: 2, size: 0.3 })
-  trail(s, 2000, "glint", [180, 235, 255], 0.45)
+  if (!placeSolid(s, cells, "Ice", 4000)) return "ここには置けない"
+  boost(s, 1.5, 3500)
+  for (const i of [2, 9, 16, 24]) burst([cells[i][0] + 0.5, cells[i][1] + 1.1, cells[i][2] + 0.5], "square_particle", 16, [190, 235, 255], { r: 0.8, power: 2, size: 0.3 })
+  trail(s, 3500, "glint", [180, 235, 255], 0.5)
   soundAt(s.pos, "glass1", 0.6, 1.3)
   return true
 }
 function useFrostWave(s, d) {
   const f = flat(d)
-  const list = foes(s, 10).filter((o) => {
+  const list = foes(s, 14).filter((o) => {
     const v = flat([o.pos[0] - s.pos[0], 0, o.pos[2] - s.pos[2]])
     return v[0] * f[0] + v[2] * f[2] > 0.6
   })
   if (!list.length) return "前に敵がいない"
   const from = s.pos.slice()
-  for (let i = 1; i <= 5; i++) later(i * 50, () => burst([from[0] + f[0] * i * 2, from[1] + 0.6, from[2] + f[2] * i * 2], "square_particle", 26, [190, 235, 255], { r: i * 0.6, h: 1.2, power: 3, size: 0.4 }))
+  for (let i = 1; i <= 7; i++) later(i * 45, () => burst([from[0] + f[0] * i * 2, from[1] + 0.6, from[2] + f[2] * i * 2], "square_particle", 26, [190, 235, 255], { r: i * 0.6, h: 1.2, power: 3, size: 0.4 }))
   soundAt(from, "snow1", 1, 0.8)
   soundAt(from, "glass2", 0.6, 1)
   for (const o of list) {
-    slow(o, 0.3, 2500, "Snow")
+    slow(o, 0.2, 3500, "Snow")
     ring(o.pos, 0.7, [190, 235, 255], "glint")
     big(o, "凍えて動きにくい!", COL.ice, 36)
   }
@@ -1524,16 +1524,17 @@ function useWall(s, d) {
   const alongX = Math.abs(d[0]) > Math.abs(d[2])
   const x = fl(s.pos[0]) + (alongX ? (d[0] > 0 ? 2 : -2) : 0), z = fl(s.pos[2]) + (alongX ? 0 : d[2] > 0 ? 2 : -2), y = fl(s.pos[1] + 0.05)
   const cells = []
-  for (let w = -1; w <= 1; w++) for (let h = 0; h < 3; h++) cells.push([x + (alongX ? 0 : w), y + h, z + (alongX ? w : 0)])
-  if (!placeSolid(s, cells, "Light Blue Glass", 3000)) return "ここには置けない"
-  burst([x + 0.5, y + 1.5, z + 0.5], "square_particle", 40, [120, 200, 255], { r: 1.4, h: 1, power: 3, size: 0.35 })
+  for (let w = -2; w <= 2; w++) for (let h = 0; h < 4; h++) cells.push([x + (alongX ? 0 : w), y + h, z + (alongX ? w : 0)])
+  if (!placeSolid(s, cells, "Light Blue Glass", 4500)) return "ここには置けない"
+  burst([x + 0.5, y + 2, z + 0.5], "square_particle", 60, [120, 200, 255], { r: 2.2, h: 1, power: 3, size: 0.35 })
   soundAt([x, y, z], "stone1", 0.9, 0.9)
   return true
 }
 function useBarrier(s) {
-  s.safeUntil = Math.max(s.safeUntil, now() + 2000)
+  s.safeUntil = Math.max(s.safeUntil, now() + 3500)
+  boost(s, 1.35, 3500)
   big(s, "バリア!", COL.blue, 40)
-  for (let i = 0; i < 8; i++) laterFor(s, i * 250, () => { if (playing(s)) ring(s.pos, 0.9, [110, 200, 255], "glint", 0.5) })
+  for (let i = 0; i < 14; i++) laterFor(s, i * 250, () => { if (playing(s)) ring(s.pos, 0.9, [110, 200, 255], "glint", 0.5) })
   beam(s.pos, [110, 200, 255], 40)
   soundAt(s.pos, "magicAccent2", 0.7, 1.1)
   return true
@@ -1543,26 +1544,28 @@ function useBarrier(s) {
 function useMagnetDash(s, d) {
   const o = findSwap(s, d)
   if (!o) return "視線の先に相手がいない"
-  const time = clamp(dist3(s.pos, o.pos) / 32, 0.25, 0.6)
+  const time = clamp(dist3(s.pos, o.pos) / 38, 0.25, 0.7)
   const v = [0, 1, 2].map((i) => (o.pos[i] - s.pos[i]) / time + (i === 1 ? 0.5 * CFG.gravity * time : 0))
   fling(s, v, 1, time * 1000)
-  trail(s, time * 1000 + 200, "glint", [255, 90, 140], 0.5)
+  boost(s, 1.45, 2500)
+  trail(s, 2500, "glint", [255, 90, 140], 0.5)
   ring(s.pos, 0.8, [255, 90, 140], "glint")
   ring(o.pos, 0.8, [255, 90, 140], "glint")
   soundAt(s.pos, "sweep6", 0.8, 0.9)
   return true
 }
 function useField(s) {
-  const list = foes(s, 9)
+  const list = foes(s, 13)
   if (!list.length) return "近くに敵がいない"
   const pull = s.practice || s.role === "oni" || s.role === "bomb" || s.role === "chaser"
   const from = s.pos.slice()
-  for (let i = 0; i < 4; i++) later(i * 70, () => ring(from, pull ? 8 - i * 2 : 1 + i * 2, [255, 90, 140], "glint", 0.6))
+  for (let i = 0; i < 4; i++) later(i * 70, () => ring(from, pull ? 12 - i * 3 : 1 + i * 3, [255, 90, 140], "glint", 0.6))
   soundAt(from, "futureStrangePulse", 0.7, 0.8)
   for (const o of list) {
     const v = flat([o.pos[0] - from[0], 0, o.pos[2] - from[2]])
-    const k = pull ? -clamp(dist3(o.pos, from) * 2, 5, 15) : 16
-    fling(o, [v[0] * k, 7, v[2] * k], 1, 300, true)
+    const k = pull ? -clamp(dist3(o.pos, from) * 2.2, 5, 24) : 24
+    fling(o, [v[0] * k, 8, v[2] * k], 1, 400, true)
+    slow(o, 0.5, 1500)
     trail(o, 500, "glint", [255, 90, 140], 0.5)
     big(o, pull ? "引き寄せられた!" : "押し返された!", COL.red, 36)
   }
@@ -1573,11 +1576,11 @@ function useField(s) {
 // --- グライダー ---
 function useGlide(s, d) {
   const f = flat(d)
-  fling(s, [f[0] * 16, 8, f[2] * 16], 1, 2500)
+  fling(s, [f[0] * 21, 10, f[2] * 21], 1, 4000)
   s.floatId = s.flingId   // ほかの力で飛ばされたら滑空をやめる
-  s.floatUntil = now() + 2500
+  s.floatUntil = now() + 4000
   ring(s.pos, 0.9, [235, 245, 255], "glint", 0.5)
-  trail(s, 2500, "glint", [225, 240, 255], 0.45)
+  trail(s, 4000, "glint", [225, 240, 255], 0.5)
   soundAt(s.pos, "drumSwish1", 0.7, 0.9)
   return true
 }
@@ -1586,13 +1589,14 @@ function glideStep(s) {
   const v = call("getVelocity", s.id)
   if (!v || v[1] > -1.5) return
   const f = flat(look(s))
-  call("setVelocity", s.id, f[0] * 15, -1.5, f[2] * 15)
+  call("setVelocity", s.id, f[0] * 20, -1.5, f[2] * 20)
   call("preventFallDamageNextGrounding", s.id)
 }
 function useUpdraft(s) {
-  for (const o of around(s, 5, (e) => !e.dummy && allied(s, e)).concat(s)) {
+  for (const o of around(s, 8, (e) => !e.dummy && allied(s, e)).concat(s)) {
     const v = call("getVelocity", o.id) || [0, 0, 0]
-    fling(o, [v[0], 21, v[2]], 1, 700)
+    fling(o, [v[0], 26, v[2]], 1, 700)
+    boost(o, 1.4, 4000)
     beam(o.pos, [225, 240, 255], 40, 3)
     trail(o, 700, "arrow", [225, 240, 255], 0.5)
     if (o !== s) big(o, "上昇気流!", COL.white, 32)
@@ -1606,28 +1610,28 @@ function usePhase(s, d) {
   const f = flat(d)
   const spot = (k) => [s.pos[0] + f[0] * k, s.pos[1], s.pos[2] + f[2] * k]
   let wall = 0
-  for (let k = 0.5; k <= 2.5 && !wall; k += 0.5) if (!bodyFree(spot(k))) wall = k
+  for (let k = 0.5; k <= 3.5 && !wall; k += 0.5) if (!bodyFree(spot(k))) wall = k
   let to = null
-  for (let k = wall + 0.5; wall && k <= wall + 4.5 && !to; k += 0.25) if (inArena(spot(k), 0.35, zoneOf(s)) && bodyFree(spot(k))) to = spot(k)
+  for (let k = wall + 0.5; wall && k <= wall + 7.5 && !to; k += 0.25) if (inArena(spot(k), 0.35, zoneOf(s)) && bodyFree(spot(k))) to = spot(k)
   ghost(s.pos, 500)
   soundAt(s.pos, "warperPhase1", 0.7, 1.6)
   if (to) {
     teleport(s, to)
     ring(to, 0.8, [200, 130, 255], "glint")
   }
-  fling(s, [f[0] * (to ? 14 : 24), 5, f[2] * (to ? 14 : 24)], to ? 0 : 2, 350)
+  fling(s, [f[0] * (to ? 20 : 31), 6, f[2] * (to ? 20 : 31)], to ? 0 : 2, 350)
   trail(s, 500, "soul_0", [200, 130, 255])
   return true
 }
 function useDecoys(s) {
-  s.invisUntil = now() + 1500
-  boost(s, 1.25, 1500)
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2
-    const p = [s.pos[0] + Math.cos(a) * 2, s.pos[1], s.pos[2] + Math.sin(a) * 2]
-    if (inArena(p, 0.35, zoneOf(s)) && bodyFree(p)) ghost(p, 2500)
+  s.invisUntil = now() + 3000
+  boost(s, 1.45, 3000)
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2
+    const p = [s.pos[0] + Math.cos(a) * 2.5, s.pos[1], s.pos[2] + Math.sin(a) * 2.5]
+    if (inArena(p, 0.35, zoneOf(s)) && bodyFree(p)) ghost(p, 3000)
   }
-  ghost(s.pos, 2500)
+  ghost(s.pos, 3000)
   burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "soul_0", 60, [200, 130, 255], { r: 1.5, h: 1, power: 4, size: 0.6 })
   soundAt(s.pos, "warperPhase2", 0.8, 1.3)
   big(s, "分身!", COL.purple, 36)
@@ -1647,24 +1651,28 @@ function diveLand(s) {
   const fresh = now() - s.dive < 3000
   s.dive = 0
   if (!fresh || s.role === "frozen") return
-  boost(s, 1.45, 2500)
-  for (const o of foes(s, 4)) slow(o, 0.5, 1000)
-  preset("stomp", s.pos, 1.5)
-  for (let i = 0; i < 3; i++) laterFor(s, i * 60, () => ring(s.pos, 1 + i * 1.3, [255, 230, 90], "glint", 0.5))
-  trail(s, 2500, "z-particle", [255, 230, 90], 0.5)
+  boost(s, 1.6, 4000)
+  for (const o of foes(s, 6)) slow(o, 0.35, 2000)
+  preset("stomp", s.pos, 2.2)
+  for (let i = 0; i < 4; i++) laterFor(s, i * 60, () => ring(s.pos, 1 + i * 1.6, [255, 230, 90], "glint", 0.5))
+  trail(s, 4000, "z-particle", [255, 230, 90], 0.5)
   shake(s, 0.3, 200)
   soundAt(s.pos, "zapAccent1", 0.6, 1.1)
 }
 function useBolt(s, d) {
   const o = findSwap(s, d)
   if (!o || allied(s, o) || o.role === "frozen" || o.safeUntil > now()) return "視線の先に敵がいない"
-  slow(o, 0.25, 1500, "Yellow Glass")
-  for (let i = 0; i < 3; i++) later(i * 80, () => beam(o.pos, [255, 240, 120], 50, 6))
-  preset("yellowFirecrackerLarge", o.pos)
-  shake(o, 0.6, 350)
+  // 狙った敵から、近くの敵へも伝わる
+  const hit = foes(s, 40).filter((e) => e === o || dist3(e.pos, o.pos) <= 5)
+  for (const e of hit) {
+    slow(e, 0.15, 2500, "Yellow Glass")
+    for (let i = 0; i < 3; i++) later(i * 80, () => beam(e.pos, [255, 240, 120], 50, 6))
+    preset("yellowFirecrackerLarge", e.pos)
+    shake(e, 0.6, 350)
+    big(e, "落雷!", COL.gold, 40)
+  }
   soundAt(o.pos, "zapAccent2", 0.9, 0.9)
-  big(o, "落雷!", COL.gold, 40)
-  big(s, o.name.slice(0, 16) + " に落雷!", COL.gold, 32)
+  big(s, hit.length > 1 ? hit.length + "人に落雷!" : o.name.slice(0, 16) + " に落雷!", COL.gold, 32)
   return true
 }
 
@@ -1697,13 +1705,14 @@ function useBlink(s, d) {
   return true
 }
 function findSwap(s, d) {
+  const reach = s.mKit === "teleporter" ? 18 : 26
   let best = null
   let near = 99
   for (const o of targets(s)) {
     if (o === s) continue
     const v = [o.pos[0] - s.pos[0], o.pos[1] + 0.9 - s.pos[1] - 1.5, o.pos[2] - s.pos[2]]
     const along = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]
-    if (along <= 0 || along > 18 || along >= near) continue
+    if (along <= 0 || along > reach || along >= near) continue
     const off = Math.sqrt(Math.max(0, v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - along * along))
     if (off <= 1.6 + 0.12 * along) { best = o; near = along }
   }

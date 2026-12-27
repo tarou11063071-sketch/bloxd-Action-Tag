@@ -60,7 +60,7 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (abe257be4afc)。直すときは index.js を変えて node build.js を実行する
+// ここから下は index.js を短くしたもの (e20e5b968c65)。直すときは index.js を変えて node build.js を実行する
 const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=7;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
@@ -92,20 +92,21 @@ name:"ショート・ブリンク",item:"Moonstone",cd:2e3,text:"見ている向
 color:COL.gold,icon:"Gold Clock",passive:"なし",double:true,main:{name:"タイムリワインド",item:"Wood Clock",cd:5e3,text:"3秒前の自分の位置へ戻る",use:useRewind},sub:{name:"タイムストップ領域",item:"Gold Clock",cd:15e3,
 text:"周囲7ブロックの敵を2秒 スロー",use:useTimeStop}},engineer:{name:"エンジニア",price:200,color:COL.blue,icon:"Machine Parts",passive:"なし",main:{name:"バウンスパッド",item:"Machine Parts",cd:2500,
 text:"足元に5秒残るジャンプ台を出して跳ねる",use:usePad},sub:{name:"スピードゲート",item:"Motor",cd:12e3,text:"踏むと3秒加速する床を6秒設置",use:useGate}},frost:{name:"フロスト",price:250,color:COL.ice,icon:"Ice",passive:"なし",main:{
-name:"アイスブリッジ",item:"Ice",cd:4500,text:"前へ氷の道を3.5秒かけて加速。地上なら坂、空中なら橋になる",use:useBridge},sub:{name:"氷結波",item:"Snow",cd:14e3,text:"前方10ブロックの敵を2.5秒 強スロー",use:useFrostWave}},guardian:{name:"ガーディアン",
-price:250,color:COL.blue,icon:"Iron Bar",passive:"なし",main:{name:"ガードウォール",item:"Iron Bar",cd:6e3,text:"目の前に3x3の壁を3秒出して道をふさぐ",use:useWall},sub:{name:"バリア",item:"Moonstone Fragment",cd:18e3,
-text:"2秒間 タッチを受けない",use:useBarrier}},magnet:{name:"マグネット",price:300,color:COL.red,icon:"Rubellite",passive:"なし",main:{name:"マグネット・ダッシュ",item:"Rubellite",cd:4e3,text:"見ている相手や仲間へ一気に飛ぶ (18ブロック)",
-use:useMagnetDash},sub:{name:"磁場",item:"Rubellite Fragment",cd:13e3,text:"周囲9ブロックの敵を、追う側なら引き寄せ、逃げる側なら押し返す",use:useField}},glider:{name:"グライダー",price:250,color:COL.white,icon:"Diamond Fragment",
-passive:"落下ダメージ無効",noFall:true,main:{name:"グライド",item:"Diamond Fragment",cd:0,air:1,text:"2.5秒間、見ている向きへ滑空する",use:useGlide},sub:{name:"上昇気流",item:"Leather",cd:11e3,text:"自分と周囲5ブロックの仲間を高く打ち上げる",
-use:useUpdraft}},phantom:{name:"ファントム",price:300,color:COL.purple,icon:"Amethite",passive:"なし",main:{name:"すり抜けダッシュ",item:"Amethite",cd:0,air:1,text:"前へ突進。目の前に壁があれば通り抜ける",use:usePhase},sub:{name:"分身",
-item:"Amethite Fragment",cd:14e3,text:"分身を5体残し、自分は1.5秒 透明になる",use:useDecoys}},thunder:{name:"サンダー",price:300,color:COL.gold,icon:"Gold Bar",passive:"落下ダメージ無効",noFall:true,main:{name:"急降下",
-item:"Gold Bar",cd:0,air:1,text:"真下へ急降下。着地すると2.5秒加速し、近くの敵を1秒遅くする",use:useDive},sub:{name:"落雷",item:"Gold Fragment",cd:13e3,text:"見ている敵を1.5秒 強スロー (18ブロック)",use:useBolt}},runner:{name:"ランナー",price:0,
-color:COL.green,icon:"Raw Voltite",passive:"移動が少し速い",speed:1.06,main:{name:"エアダッシュ",item:"Raw Voltite",cd:0,air:1,text:"見ている向きへ高速突進",use:useDash},sub:{name:"オーバードライブ",item:"Voltite Cell",cd:15e3,
-text:"4秒間 大幅に加速",use:useOverdrive}},jumper:{name:"ジャンパー",price:150,color:COL.green,icon:"Serpentite",passive:"落下ダメージ無効",noFall:true,main:{name:"ホップブースト",item:"Serpentite",cd:0,air:2,
-text:"前へ大きく跳ねる3段ジャンプ",use:useHop},sub:{name:"スーパージャンプ",item:"Serpentite Fragment",cd:1e4,text:"特大ジャンプ",use:useSuperJump}},ninja:{name:"ニンジャ",price:200,color:COL.purple,icon:"Iron Fragment",
-passive:"移動が少し速い",speed:1.05,main:{name:"壁キック / シャドウステップ",item:"Iron Fragment",cd:0,air:1,text:"壁際は壁キック (何度でも)、壁が無ければ高速ステップ",use:useStep},sub:{name:"煙玉",item:"Coal",cd:14e3,text:"3秒間 透明 + 加速",
-use:useSmoke}},blaster:{name:"ブラスター",price:250,color:COL.orange,icon:"Magmasteel",passive:"なし",main:{name:"ロケット・ジャンプ",item:"Magmasteel Fragment",cd:0,air:1,text:"爆風で前の上空へ飛ぶ",use:useRocket},sub:{
-name:"衝撃波",item:"Magmasteel",cd:12e3,text:"周囲6ブロックの相手を吹き飛ばす",use:useShockwave}}};const byItem=e=>e.main.cd>0;const kitType=e=>byItem(e)?"アイテム型":"常時型"
+name:"アイスブリッジ",item:"Ice",cd:4500,text:"前へ長い氷の道を4秒かけて大きく加速。地上なら坂、空中なら橋になる",use:useBridge},sub:{name:"氷結波",item:"Snow",cd:14e3,text:"前方14ブロックの敵を3.5秒 強スロー",use:useFrostWave}},guardian:{name:"ガーディアン",
+price:250,color:COL.blue,icon:"Iron Bar",passive:"なし",main:{name:"ガードウォール",item:"Iron Bar",cd:6e3,text:"目の前に横5 高さ4の壁を4.5秒出して道をふさぐ",use:useWall},sub:{name:"バリア",item:"Moonstone Fragment",cd:18e3,
+text:"3.5秒間 タッチを受けず、足も速くなる",use:useBarrier}},magnet:{name:"マグネット",price:300,color:COL.red,icon:"Rubellite",passive:"なし",main:{name:"マグネット・ダッシュ",item:"Rubellite",cd:4e3,
+text:"見ている相手や仲間へ一気に飛び、2.5秒加速 (26ブロック)",use:useMagnetDash},sub:{name:"磁場",item:"Rubellite Fragment",cd:13e3,text:"周囲13ブロックの敵を、追う側なら引き寄せ、逃げる側なら押し返す。さらに1.5秒スロー",use:useField}},glider:{name:"グライダー",
+price:250,color:COL.white,icon:"Diamond Fragment",passive:"落下ダメージ無効",noFall:true,main:{name:"グライド",item:"Diamond Fragment",cd:0,air:1,text:"4秒間、見ている向きへ速く滑空する",use:useGlide},sub:{name:"上昇気流",
+item:"Leather",cd:11e3,text:"自分と周囲8ブロックの仲間をとても高く打ち上げ、4秒加速",use:useUpdraft}},phantom:{name:"ファントム",price:300,color:COL.purple,icon:"Amethite",passive:"なし",main:{name:"すり抜けダッシュ",item:"Amethite",cd:0,
+air:1,text:"前へ鋭く突進。目の前に壁があれば厚さ7ブロックまで通り抜ける",use:usePhase},sub:{name:"分身",item:"Amethite Fragment",cd:14e3,text:"分身を8体残し、自分は3秒 透明になって加速",use:useDecoys}},thunder:{name:"サンダー",price:300,color:COL.gold,
+icon:"Gold Bar",passive:"落下ダメージ無効",noFall:true,main:{name:"急降下",item:"Gold Bar",cd:0,air:1,text:"真下へ急降下。着地すると4秒大きく加速し、周囲6ブロックの敵を2秒 スロー",use:useDive},sub:{name:"落雷",item:"Gold Fragment",cd:13e3,
+text:"見ている敵とその周囲5ブロックの敵を2.5秒 強スロー (26ブロック)",use:useBolt}},runner:{name:"ランナー",price:0,color:COL.green,icon:"Raw Voltite",passive:"移動が少し速い",speed:1.06,main:{name:"エアダッシュ",item:"Raw Voltite",cd:0,air:1,
+text:"見ている向きへ高速突進",use:useDash},sub:{name:"オーバードライブ",item:"Voltite Cell",cd:15e3,text:"4秒間 大幅に加速",use:useOverdrive}},jumper:{name:"ジャンパー",price:150,color:COL.green,icon:"Serpentite",
+passive:"落下ダメージ無効",noFall:true,main:{name:"ホップブースト",item:"Serpentite",cd:0,air:2,text:"前へ大きく跳ねる3段ジャンプ",use:useHop},sub:{name:"スーパージャンプ",item:"Serpentite Fragment",cd:1e4,text:"特大ジャンプ",use:useSuperJump
+}},ninja:{name:"ニンジャ",price:200,color:COL.purple,icon:"Iron Fragment",passive:"移動が少し速い",speed:1.05,main:{name:"壁キック / シャドウステップ",item:"Iron Fragment",cd:0,air:1,text:"壁際は壁キック (何度でも)、壁が無ければ高速ステップ",
+use:useStep},sub:{name:"煙玉",item:"Coal",cd:14e3,text:"3秒間 透明 + 加速",use:useSmoke}},blaster:{name:"ブラスター",price:250,color:COL.orange,icon:"Magmasteel",passive:"なし",main:{name:"ロケット・ジャンプ",
+item:"Magmasteel Fragment",cd:0,air:1,text:"爆風で前の上空へ飛ぶ",use:useRocket},sub:{name:"衝撃波",item:"Magmasteel",cd:12e3,text:"周囲6ブロックの相手を吹き飛ばす",use:useShockwave}}};const byItem=e=>e.main.cd>0
+;const kitType=e=>byItem(e)?"アイテム型":"常時型"
 ;const kitText=e=>(byItem(e)?"1番のアイテム: "+e.main.name+" ("+e.main.cd/1e3+"秒)":"空中でジャンプ: "+e.main.name+" (着地するたび"+e.main.air+"回)")+"\n"+e.main.text+"\n"+(byItem(e)?"2":"1")+"番のアイテム: "+e.sub.name+" ("+e.sub.cd/1e3+"秒)\n"+e.sub.text+"\n特性: "+e.passive
 ;const KIT_KEYS=Object.keys(KITS);const FREE_KITS=KIT_KEYS.filter(e=>KITS[e].price===0);const STAGES={tower:{name:"ネオンタワー",color:COL.blue,icon:"Cyan Concrete",text:"いちばん広いステージ。3階建ての塔と太い柱。5人以上向き。",
 at:{},base:40,height:Math.max(22,CFG.ceiling.tower),plan:towerPlan,players:[5,99],watch:[19.5,17,19.5],lead:[[19.5,15,18.5],[20.5,15,21.5],[18.5,15,21.5],[21.5,15,18.5]],
@@ -302,44 +303,44 @@ h:1.6,power:4,size:1.6,life:1.8}));ghost(t,900);preset("purpleFirecrackerSmall",
 const nearCell=(e,t)=>Math.abs(e.pos[0]-t[0]-.5)<.85&&Math.abs(e.pos[2]-t[2]-.5)<.85&&e.pos[1]>t[1]-1.9&&e.pos[1]<t[1]+.98;function placeSolid(e,t,o,n){
 const i=t.filter((o,n)=>t.findIndex(e=>e.join()===o.join())===n&&isAir(...o)&&inArena([o[0]+.5,o[1],o[2]+.5],.3,zoneOf(e))&&!targets(e).concat(e).some(e=>nearCell(e,o)));if(i.length)placeTemp(i,o,n,{
 kind:"wall",practice:e.practice});return i.length>0}function useBridge(e,t){const o=flat(t);const n=onGround(e);const i=n?fl(e.pos[1]+.05):fl(e.pos[1])-1;const r=[]
-;for(let t=0;t<9;t++)for(const s of[-.5,.5]){const l=t+(n?1.3:0);r.push([fl(e.pos[0]+o[0]*l-o[2]*s),i+(n?fl(t/2):0),fl(e.pos[2]+o[2]*l+o[0]*s)])}if(!placeSolid(e,r,"Ice",3500))return"ここには置けない"
-;boost(e,1.25,2500);for(const e of[2,8,16])burst([r[e][0]+.5,r[e][1]+1.1,r[e][2]+.5],"square_particle",16,[190,235,255],{r:.8,power:2,size:.3});trail(e,2e3,"glint",[180,235,255],.45)
-;soundAt(e.pos,"glass1",.6,1.3);return true}function useFrostWave(e,t){const o=flat(t);const n=foes(e,10).filter(t=>{const n=flat([t.pos[0]-e.pos[0],0,t.pos[2]-e.pos[2]]);return n[0]*o[0]+n[2]*o[2]>.6
-});if(!n.length)return"前に敵がいない";const i=e.pos.slice();for(let e=1;e<=5;e++)later(e*50,()=>burst([i[0]+o[0]*e*2,i[1]+.6,i[2]+o[2]*e*2],"square_particle",26,[190,235,255],{r:e*.6,h:1.2,power:3,size:.4
-}));soundAt(i,"snow1",1,.8);soundAt(i,"glass2",.6,1);for(const e of n){slow(e,.3,2500,"Snow");ring(e.pos,.7,[190,235,255],"glint");big(e,"凍えて動きにくい!",COL.ice,36)}big(e,n.length+"人を凍えさせた!",COL.ice,32)
+;for(let t=0;t<13;t++)for(const s of[-.5,.5]){const l=t+(n?1.3:0);r.push([fl(e.pos[0]+o[0]*l-o[2]*s),i+(n?fl(t/2):0),fl(e.pos[2]+o[2]*l+o[0]*s)])}if(!placeSolid(e,r,"Ice",4e3))return"ここには置けない"
+;boost(e,1.5,3500);for(const e of[2,9,16,24])burst([r[e][0]+.5,r[e][1]+1.1,r[e][2]+.5],"square_particle",16,[190,235,255],{r:.8,power:2,size:.3});trail(e,3500,"glint",[180,235,255],.5)
+;soundAt(e.pos,"glass1",.6,1.3);return true}function useFrostWave(e,t){const o=flat(t);const n=foes(e,14).filter(t=>{const n=flat([t.pos[0]-e.pos[0],0,t.pos[2]-e.pos[2]]);return n[0]*o[0]+n[2]*o[2]>.6
+});if(!n.length)return"前に敵がいない";const i=e.pos.slice();for(let e=1;e<=7;e++)later(e*45,()=>burst([i[0]+o[0]*e*2,i[1]+.6,i[2]+o[2]*e*2],"square_particle",26,[190,235,255],{r:e*.6,h:1.2,power:3,size:.4
+}));soundAt(i,"snow1",1,.8);soundAt(i,"glass2",.6,1);for(const e of n){slow(e,.2,3500,"Snow");ring(e.pos,.7,[190,235,255],"glint");big(e,"凍えて動きにくい!",COL.ice,36)}big(e,n.length+"人を凍えさせた!",COL.ice,32)
 ;return true}function useWall(e,t){const o=Math.abs(t[0])>Math.abs(t[2]);const n=fl(e.pos[0])+(o?t[0]>0?2:-2:0),i=fl(e.pos[2])+(o?0:t[2]>0?2:-2),r=fl(e.pos[1]+.05);const s=[]
-;for(let e=-1;e<=1;e++)for(let t=0;t<3;t++)s.push([n+(o?0:e),r+t,i+(o?e:0)]);if(!placeSolid(e,s,"Light Blue Glass",3e3))return"ここには置けない";burst([n+.5,r+1.5,i+.5],"square_particle",40,[120,200,255],{
-r:1.4,h:1,power:3,size:.35});soundAt([n,r,i],"stone1",.9,.9);return true}function useBarrier(e){e.safeUntil=Math.max(e.safeUntil,now()+2e3);big(e,"バリア!",COL.blue,40)
-;for(let t=0;t<8;t++)laterFor(e,t*250,()=>{if(playing(e))ring(e.pos,.9,[110,200,255],"glint",.5)});beam(e.pos,[110,200,255],40);soundAt(e.pos,"magicAccent2",.7,1.1);return true}
-function useMagnetDash(e,t){const o=findSwap(e,t);if(!o)return"視線の先に相手がいない";const n=clamp(dist3(e.pos,o.pos)/32,.25,.6);const i=[0,1,2].map(t=>(o.pos[t]-e.pos[t])/n+(t===1?.5*CFG.gravity*n:0))
-;fling(e,i,1,n*1e3);trail(e,n*1e3+200,"glint",[255,90,140],.5);ring(e.pos,.8,[255,90,140],"glint");ring(o.pos,.8,[255,90,140],"glint");soundAt(e.pos,"sweep6",.8,.9);return true}function useField(e){
-const t=foes(e,9);if(!t.length)return"近くに敵がいない";const o=e.practice||e.role==="oni"||e.role==="bomb"||e.role==="chaser";const n=e.pos.slice()
-;for(let e=0;e<4;e++)later(e*70,()=>ring(n,o?8-e*2:1+e*2,[255,90,140],"glint",.6));soundAt(n,"futureStrangePulse",.7,.8);for(const e of t){const t=flat([e.pos[0]-n[0],0,e.pos[2]-n[2]])
-;const i=o?-clamp(dist3(e.pos,n)*2,5,15):16;fling(e,[t[0]*i,7,t[2]*i],1,300,true);trail(e,500,"glint",[255,90,140],.5);big(e,o?"引き寄せられた!":"押し返された!",COL.red,36)}
-big(e,t.length+"人を"+(o?"引き寄せた!":"押し返した!"),COL.red,32);return true}function useGlide(e,t){const o=flat(t);fling(e,[o[0]*16,8,o[2]*16],1,2500);e.floatId=e.flingId;e.floatUntil=now()+2500
-;ring(e.pos,.9,[235,245,255],"glint",.5);trail(e,2500,"glint",[225,240,255],.45);soundAt(e.pos,"drumSwish1",.7,.9);return true}function glideStep(e){const t=call("getVelocity",e.id)
-;if(!t||t[1]>-1.5)return;const o=flat(look(e));call("setVelocity",e.id,o[0]*15,-1.5,o[2]*15);call("preventFallDamageNextGrounding",e.id)}function useUpdraft(e){
-for(const t of around(e,5,t=>!t.dummy&&allied(e,t)).concat(e)){const o=call("getVelocity",t.id)||[0,0,0];fling(t,[o[0],21,o[2]],1,700);beam(t.pos,[225,240,255],40,3)
+;for(let e=-2;e<=2;e++)for(let t=0;t<4;t++)s.push([n+(o?0:e),r+t,i+(o?e:0)]);if(!placeSolid(e,s,"Light Blue Glass",4500))return"ここには置けない";burst([n+.5,r+2,i+.5],"square_particle",60,[120,200,255],{
+r:2.2,h:1,power:3,size:.35});soundAt([n,r,i],"stone1",.9,.9);return true}function useBarrier(e){e.safeUntil=Math.max(e.safeUntil,now()+3500);boost(e,1.35,3500);big(e,"バリア!",COL.blue,40)
+;for(let t=0;t<14;t++)laterFor(e,t*250,()=>{if(playing(e))ring(e.pos,.9,[110,200,255],"glint",.5)});beam(e.pos,[110,200,255],40);soundAt(e.pos,"magicAccent2",.7,1.1);return true}
+function useMagnetDash(e,t){const o=findSwap(e,t);if(!o)return"視線の先に相手がいない";const n=clamp(dist3(e.pos,o.pos)/38,.25,.7);const i=[0,1,2].map(t=>(o.pos[t]-e.pos[t])/n+(t===1?.5*CFG.gravity*n:0))
+;fling(e,i,1,n*1e3);boost(e,1.45,2500);trail(e,2500,"glint",[255,90,140],.5);ring(e.pos,.8,[255,90,140],"glint");ring(o.pos,.8,[255,90,140],"glint");soundAt(e.pos,"sweep6",.8,.9);return true}
+function useField(e){const t=foes(e,13);if(!t.length)return"近くに敵がいない";const o=e.practice||e.role==="oni"||e.role==="bomb"||e.role==="chaser";const n=e.pos.slice()
+;for(let e=0;e<4;e++)later(e*70,()=>ring(n,o?12-e*3:1+e*3,[255,90,140],"glint",.6));soundAt(n,"futureStrangePulse",.7,.8);for(const e of t){const t=flat([e.pos[0]-n[0],0,e.pos[2]-n[2]])
+;const i=o?-clamp(dist3(e.pos,n)*2.2,5,24):24;fling(e,[t[0]*i,8,t[2]*i],1,400,true);slow(e,.5,1500);trail(e,500,"glint",[255,90,140],.5);big(e,o?"引き寄せられた!":"押し返された!",COL.red,36)}
+big(e,t.length+"人を"+(o?"引き寄せた!":"押し返した!"),COL.red,32);return true}function useGlide(e,t){const o=flat(t);fling(e,[o[0]*21,10,o[2]*21],1,4e3);e.floatId=e.flingId;e.floatUntil=now()+4e3
+;ring(e.pos,.9,[235,245,255],"glint",.5);trail(e,4e3,"glint",[225,240,255],.5);soundAt(e.pos,"drumSwish1",.7,.9);return true}function glideStep(e){const t=call("getVelocity",e.id)
+;if(!t||t[1]>-1.5)return;const o=flat(look(e));call("setVelocity",e.id,o[0]*20,-1.5,o[2]*20);call("preventFallDamageNextGrounding",e.id)}function useUpdraft(e){
+for(const t of around(e,8,t=>!t.dummy&&allied(e,t)).concat(e)){const o=call("getVelocity",t.id)||[0,0,0];fling(t,[o[0],26,o[2]],1,700);boost(t,1.4,4e3);beam(t.pos,[225,240,255],40,3)
 ;trail(t,700,"arrow",[225,240,255],.5);if(t!==e)big(t,"上昇気流!",COL.white,32)}soundAt(e.pos,"bigDrumSwish1",.9,1);return true}function usePhase(e,t){const o=flat(t)
-;const n=t=>[e.pos[0]+o[0]*t,e.pos[1],e.pos[2]+o[2]*t];let i=0;for(let e=.5;e<=2.5&&!i;e+=.5)if(!bodyFree(n(e)))i=e;let r=null
-;for(let t=i+.5;i&&t<=i+4.5&&!r;t+=.25)if(inArena(n(t),.35,zoneOf(e))&&bodyFree(n(t)))r=n(t);ghost(e.pos,500);soundAt(e.pos,"warperPhase1",.7,1.6);if(r){teleport(e,r);ring(r,.8,[200,130,255],"glint")}
-fling(e,[o[0]*(r?14:24),5,o[2]*(r?14:24)],r?0:2,350);trail(e,500,"soul_0",[200,130,255]);return true}function useDecoys(e){e.invisUntil=now()+1500;boost(e,1.25,1500);for(let t=0;t<5;t++){
-const o=t/5*Math.PI*2;const n=[e.pos[0]+Math.cos(o)*2,e.pos[1],e.pos[2]+Math.sin(o)*2];if(inArena(n,.35,zoneOf(e))&&bodyFree(n))ghost(n,2500)}ghost(e.pos,2500)
+;const n=t=>[e.pos[0]+o[0]*t,e.pos[1],e.pos[2]+o[2]*t];let i=0;for(let e=.5;e<=3.5&&!i;e+=.5)if(!bodyFree(n(e)))i=e;let r=null
+;for(let t=i+.5;i&&t<=i+7.5&&!r;t+=.25)if(inArena(n(t),.35,zoneOf(e))&&bodyFree(n(t)))r=n(t);ghost(e.pos,500);soundAt(e.pos,"warperPhase1",.7,1.6);if(r){teleport(e,r);ring(r,.8,[200,130,255],"glint")}
+fling(e,[o[0]*(r?20:31),6,o[2]*(r?20:31)],r?0:2,350);trail(e,500,"soul_0",[200,130,255]);return true}function useDecoys(e){e.invisUntil=now()+3e3;boost(e,1.45,3e3);for(let t=0;t<8;t++){
+const o=t/8*Math.PI*2;const n=[e.pos[0]+Math.cos(o)*2.5,e.pos[1],e.pos[2]+Math.sin(o)*2.5];if(inArena(n,.35,zoneOf(e))&&bodyFree(n))ghost(n,3e3)}ghost(e.pos,3e3)
 ;burst([e.pos[0],e.pos[1]+.8,e.pos[2]],"soul_0",60,[200,130,255],{r:1.5,h:1,power:4,size:.6});soundAt(e.pos,"warperPhase2",.8,1.3);big(e,"分身!",COL.purple,36);return true}function useDive(e,t){
 const o=flat(t);fling(e,[o[0]*9,-28,o[2]*9],0,200);e.dive=now();trail(e,800,"z-particle",[255,230,90],.5);soundAt(e.pos,"sweep6",.8,.8);return true}function diveLand(e){const t=now()-e.dive<3e3
-;e.dive=0;if(!t||e.role==="frozen")return;boost(e,1.45,2500);for(const t of foes(e,4))slow(t,.5,1e3);preset("stomp",e.pos,1.5)
-;for(let t=0;t<3;t++)laterFor(e,t*60,()=>ring(e.pos,1+t*1.3,[255,230,90],"glint",.5));trail(e,2500,"z-particle",[255,230,90],.5);shake(e,.3,200);soundAt(e.pos,"zapAccent1",.6,1.1)}
-function useBolt(e,t){const o=findSwap(e,t);if(!o||allied(e,o)||o.role==="frozen"||o.safeUntil>now())return"視線の先に敵がいない";slow(o,.25,1500,"Yellow Glass")
-;for(let e=0;e<3;e++)later(e*80,()=>beam(o.pos,[255,240,120],50,6));preset("yellowFirecrackerLarge",o.pos);shake(o,.6,350);soundAt(o.pos,"zapAccent2",.9,.9);big(o,"落雷!",COL.gold,40)
-;big(e,o.name.slice(0,16)+" に落雷!",COL.gold,32);return true}function useBlink(e,t){let o=null;for(let n=7;n>=1.5&&!o;n-=.5){for(const i of[0,.5,1]){
-const r=[e.pos[0]+t[0]*n,e.pos[1]+t[1]*n+i,e.pos[2]+t[2]*n];if(i&&t[1]>.3)break;if(fl(r[1]+.02)>fl(r[1]))r[1]=fl(r[1])+1;if(inArena(r,.35,zoneOf(e))&&bodyFree(r)){o=r;break}}}if(!o)return"ここでは使えない"
-;const n=e.pos.slice();ghost(n,500);preset("purpleFirecrackerLarge",n);for(let e=0;e<=5;e++){const t=e/5;burst([n[0]+(o[0]-n[0])*t,n[1]+.9+(o[1]-n[1])*t,n[2]+(o[2]-n[2])*t],"soul_0",7,[190,120,255],{
-r:.25,power:1,size:.5})}soundAt(n,"warperPhase1",.8,1.3);teleport(e,o);const i=flat(t);fling(e,[i[0]*13,4,i[2]*13],0,350);ring(o,.7,[220,170,255],"glint");beam(o,[210,150,255],30,2)
-;trail(e,250,"soul_0",[190,120,255]);return true}function findSwap(e,t){let o=null;let n=99;for(const i of targets(e)){if(i===e)continue
-;const r=[i.pos[0]-e.pos[0],i.pos[1]+.9-e.pos[1]-1.5,i.pos[2]-e.pos[2]];const s=r[0]*t[0]+r[1]*t[1]+r[2]*t[2];if(s<=0||s>18||s>=n)continue
-;const l=Math.sqrt(Math.max(0,r[0]*r[0]+r[1]*r[1]+r[2]*r[2]-s*s));if(l<=1.6+.12*s){o=i;n=s}}return o}function useSwap(e,t){const o=findSwap(e,t);if(!o)return"視線の先に相手がいない";const n=e.pos.slice()
-;const i=o.pos.slice();teleport(e,i);teleport(o,n);for(const t of[e,o]){t.noTouchUntil=Math.max(t.noTouchUntil,now()+400);preset("magentaFirecrackerLarge",t.pos)
-;ring(t.pos,.9,[255,130,255],"glint",.5);beam(t.pos,[255,120,255],50,4);shake(t,.5,300)}ghost(n,600);ghost(i,600);for(let e=0;e<=8;e++){const t=e/8
+;e.dive=0;if(!t||e.role==="frozen")return;boost(e,1.6,4e3);for(const t of foes(e,6))slow(t,.35,2e3);preset("stomp",e.pos,2.2)
+;for(let t=0;t<4;t++)laterFor(e,t*60,()=>ring(e.pos,1+t*1.6,[255,230,90],"glint",.5));trail(e,4e3,"z-particle",[255,230,90],.5);shake(e,.3,200);soundAt(e.pos,"zapAccent1",.6,1.1)}
+function useBolt(e,t){const o=findSwap(e,t);if(!o||allied(e,o)||o.role==="frozen"||o.safeUntil>now())return"視線の先に敵がいない";const n=foes(e,40).filter(e=>e===o||dist3(e.pos,o.pos)<=5);for(const e of n){
+slow(e,.15,2500,"Yellow Glass");for(let t=0;t<3;t++)later(t*80,()=>beam(e.pos,[255,240,120],50,6));preset("yellowFirecrackerLarge",e.pos);shake(e,.6,350);big(e,"落雷!",COL.gold,40)}
+soundAt(o.pos,"zapAccent2",.9,.9);big(e,n.length>1?n.length+"人に落雷!":o.name.slice(0,16)+" に落雷!",COL.gold,32);return true}function useBlink(e,t){let o=null;for(let n=7;n>=1.5&&!o;n-=.5){
+for(const i of[0,.5,1]){const r=[e.pos[0]+t[0]*n,e.pos[1]+t[1]*n+i,e.pos[2]+t[2]*n];if(i&&t[1]>.3)break;if(fl(r[1]+.02)>fl(r[1]))r[1]=fl(r[1])+1;if(inArena(r,.35,zoneOf(e))&&bodyFree(r)){o=r;break}}}
+if(!o)return"ここでは使えない";const n=e.pos.slice();ghost(n,500);preset("purpleFirecrackerLarge",n);for(let e=0;e<=5;e++){const t=e/5
+;burst([n[0]+(o[0]-n[0])*t,n[1]+.9+(o[1]-n[1])*t,n[2]+(o[2]-n[2])*t],"soul_0",7,[190,120,255],{r:.25,power:1,size:.5})}soundAt(n,"warperPhase1",.8,1.3);teleport(e,o);const i=flat(t)
+;fling(e,[i[0]*13,4,i[2]*13],0,350);ring(o,.7,[220,170,255],"glint");beam(o,[210,150,255],30,2);trail(e,250,"soul_0",[190,120,255]);return true}function findSwap(e,t){
+const o=e.mKit==="teleporter"?18:26;let n=null;let i=99;for(const r of targets(e)){if(r===e)continue;const s=[r.pos[0]-e.pos[0],r.pos[1]+.9-e.pos[1]-1.5,r.pos[2]-e.pos[2]]
+;const l=s[0]*t[0]+s[1]*t[1]+s[2]*t[2];if(l<=0||l>o||l>=i)continue;const a=Math.sqrt(Math.max(0,s[0]*s[0]+s[1]*s[1]+s[2]*s[2]-l*l));if(a<=1.6+.12*l){n=r;i=l}}return n}function useSwap(e,t){
+const o=findSwap(e,t);if(!o)return"視線の先に相手がいない";const n=e.pos.slice();const i=o.pos.slice();teleport(e,i);teleport(o,n);for(const t of[e,o]){t.noTouchUntil=Math.max(t.noTouchUntil,now()+400)
+;preset("magentaFirecrackerLarge",t.pos);ring(t.pos,.9,[255,130,255],"glint",.5);beam(t.pos,[255,120,255],50,4);shake(t,.5,300)}ghost(n,600);ghost(i,600);for(let e=0;e<=8;e++){const t=e/8
 ;burst([n[0]+(i[0]-n[0])*t,n[1]+1+(i[1]-n[1])*t,n[2]+(i[2]-n[2])*t],"soul_0",6,[255,130,255],{r:.2,power:1,size:.5})}big(e,"スワップ!",COL.purple,40);big(o,e.name+" と入れ替わった!",COL.purple,32)
 ;soundAt(n,"warperPhase2",.8,1);soundAt(i,"warperPhase2",.8,1);return true}function useRewind(e){const t=now()-3e3;let o=null;for(const n of e.hist)if(n.t<=t||!o)o=n
 ;if(!o||now()-o.t<1e3)return"まだ戻れない";let n=o.p.slice();if(!bodyFree(n))n[1]+=1;if(!bodyFree(n))return"戻る場所がふさがっている";e.hist.filter(e=>e.t>=o.t).forEach((e,t)=>{
