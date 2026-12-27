@@ -65,7 +65,7 @@ const near = (s, a, b) => { const p = s.players[b].pos; put(s, a, p[0] + 0.7, p[
 // slot 0 = 通常能力 (アイテム型は 1 番の右クリック、常時型は空中ジャンプ)、1 = スキル
 const itemKit = (s, id) => s.eval(`byItem(KITS[P["${id}"].mKit])`)
 const act = (s, id, slot) => (itemKit(s, id) ? s.use(id, slot) : slot ? s.use(id, 0) : s.airJump(id))
-const KITS14 = ["spider", "teleporter", "chrono", "engineer", "frost", "guardian", "magnet", "glider", "phantom", "thunder", "runner", "jumper", "ninja", "blaster"]
+const ALL_KITS = ["spider", "teleporter", "chrono", "engineer", "frost", "guardian", "magnet", "glider", "phantom", "thunder", "trapper", "runner", "jumper", "ninja", "blaster"]
 const RUN = 1.5   // CFG.runSpeed
 // 全員を離れた場所に置く (近距離判定で勝手にタッチが起きないように)
 const spread = (s, ids) => ids.forEach((id, i) => put(s, id, 2.5 + (i % 6) * 6.5, 0, i < 6 ? 3.5 : 36.5))
@@ -384,8 +384,8 @@ test("練習部屋: 入り方・表示・持っていないKit・出口", () => 
   clean(s)
 })
 
-test("練習部屋: 14のKitの能力が人形と足場に効き、すぐ使い直せる", () => {
-  for (const kit of KITS14) {
+test("練習部屋: 全Kitの能力が人形と足場に効き、すぐ使い直せる", () => {
+  for (const kit of ALL_KITS) {
     const { s, me, go, use, p, local } = room(kit)
     s.secs(2)
     for (const slot of [0, 1]) {
@@ -417,9 +417,9 @@ test("練習部屋: 14のKitの能力が人形と足場に効き、すぐ使い�
   }
 })
 
-test("クールタイム: 練習部屋と試合で同じ。14のKitの全能力を実際に使って測る", () => {
+test("クールタイム: 練習部屋と試合で同じ。全Kitの全能力を実際に使って測る", () => {
   const table = {}
-  for (const kit of KITS14) {
+  for (const kit of ALL_KITS) {
     for (const place of ["試合", "練習"]) {
       let s, me
       if (place === "試合") {
@@ -438,6 +438,7 @@ test("クールタイム: 練習部屋と試合で同じ。14のKitの全能力�
       const spot = p.pos.slice()
       const foe = () => {
         p.pos = spot.slice(); p.vel = [0, 0, 0]
+        if (kit === "trapper" && !s.eval("traps.length")) s.eval(`useTrap(P["${me}"])`)   // 起爆には罠が要る
         if (kit === "engineer") p.pos[0] += (s.eval("log.length") % 3) * 2   // 前に置いた台が残っているマスを避ける
         const q = [spot[0] + 4, spot[1], spot[2]]
         if (place === "試合") { const o = role(s, "oni")[0]; s.players[o].pos = q } else s.eval(`dummies.forEach((d) => { d.walk = 0; d.homeAt = 0; d.vel = null; d.pos = [${spot[0]}, ${spot[1]}, ${spot[2] - 4}]; d.home = d.pos.slice() })`)
@@ -1177,6 +1178,65 @@ test("新しいKit: グライダー・ファントム・サンダー", () => {
   clean(r.s)
 })
 
+test("罠師: 罠は敵に見えず、同時に3個まで。かかると光って3秒氷漬け", () => {
+  const { s, ids } = match(4, "infection", { kit: "trapper" })
+  spread(s, ids)
+  const [me, pal] = role(s, "runner"), oni = role(s, "oni")[0], p = s.players[me], foe = s.players[oni]
+  const n = (id) => Object.keys(s.players[id].arrows).filter((k) => k.startsWith("trap")).length
+  const again = () => s.eval(`P["${me}"].cd.main = P["${me}"].cd.sub = 0; P["${me}"].lastAlt = 0`)
+  s.step()
+  assert.ok(Math.abs(p.opts.speedMultiplier - 1.12 * RUN) < 0.001, "足が速くない")
+  const size = s.world.size, meshes = Object.keys(s.meshes).length
+  const at = [[8.5, 36.5], [16.5, 36.5], [24.5, 36.5], [32.5, 36.5]]
+  at.forEach(([x, z], i) => {
+    put(s, me, x, 0, z); s.step(); act(s, me, 0); s.step(); again()
+    assert.strictEqual(n(me), Math.min(i + 1, 3), "罠の数")
+  })
+  assert.strictEqual(n(pal), 3, "味方に見えない")
+  assert.strictEqual(n(oni), 0, "敵に見えている")
+  assert.ok(s.world.size === size && Object.keys(s.meshes).length === meshes, "敵にも見える物が置かれた")
+  s.secs(1)
+  // 1 個目は消えているので、かからない
+  put(s, oni, 8.5, 0, 36.5); s.secs(0.5)
+  assert.ok(!s.eval(`iced(P["${oni}"])`), "古い罠が残っている")
+  // 味方と自分はかからない。敵は 2.2 ブロック離れていてもかかる
+  put(s, pal, 16.5, 0, 36.5); s.step(2)
+  assert.ok(!s.eval(`iced(P["${pal}"])`) && n(me) === 3)
+  put(s, pal, 2.5, 0, 3.5)
+  put(s, oni, 24.5, 0, 34.3); foe.vel = [9, 0, 0]; s.step(2)
+  assert.ok(s.eval(`iced(P["${oni}"])`), "かからない")
+  assert.ok(foe.opts.speedMultiplier < 0.01 && foe.opts.jumpAmount < 0.01)
+  assert.strictEqual(foe.set.overlayColour, "#7fdfff", "光らない")
+  assert.strictEqual(n(me), 2); assert.strictEqual(n(pal), 2)
+  // 凍った鬼はタッチも能力も使えない。弱いスローで早く溶けない
+  s.hit(oni, me); s.step()
+  assert.strictEqual(st(s, me, "role"), "runner")
+  act(s, oni, 0)
+  assert.strictEqual(st(s, oni, "cd").main, 0)
+  s.eval(`slow(P["${oni}"], 0.5, 100)`)
+  const x = foe.pos[0]; foe.move = [1, 0]
+  s.secs(2.6)
+  assert.ok(Math.abs(foe.pos[0] - x) < 0.6 && s.eval(`iced(P["${oni}"])`))
+  s.secs(0.5); foe.move = [0, 0]
+  assert.ok(!s.eval(`iced(P["${oni}"])`) && foe.opts.speedMultiplier >= RUN && foe.set.overlayColour !== "#7fdfff", "溶けない")
+  s.hit(oni, pal); s.step()
+  assert.strictEqual(st(s, pal, "role"), "oni")
+  s.secs(1)
+  assert.strictEqual(n(pal), 0, "敵になった人に罠が見えたまま")
+  // 起爆: 広い範囲の敵を凍らせる
+  s.secs(1)
+  put(s, oni, 16.5, 0, 32.3); put(s, pal, 2.5, 0, 3.5); put(s, me, 8.5, 0, 25.5); s.step(2)
+  assert.ok(!s.eval(`iced(P["${oni}"])`))
+  again(); act(s, me, 1); s.step()
+  assert.ok(s.eval(`iced(P["${oni}"])`) && n(me) === 1, "起爆しない")
+  again(); act(s, me, 1)
+  assert.strictEqual(st(s, me, "cd").sub, 0, "空振りで待ち時間が始まった")
+  // 持ち主が抜けたら罠も消える
+  s.leave(me); s.secs(0.2)
+  assert.strictEqual(s.eval("traps.length"), 0)
+  clean(s)
+})
+
 test("能力: 押しっぱなしで連打表示しない・ボタン・落下", () => {
   const { s, ids } = match(2, "infection", { kit: "runner" })
   spread(s, ids)
@@ -1269,8 +1329,8 @@ test("操作感: フックの狙い補助・照準の表示・途中で切り離
 })
 
 test("Kit の分類: アイテム型はアイテムだけ、常時型は空中ジャンプだけで通常能力が出る", () => {
-  const main = { spider: "Copper Wire", teleporter: "Moonstone", chrono: "Wood Clock", engineer: "Machine Parts", frost: "Ice", guardian: "Iron Bar", magnet: "Rubellite", glider: "Diamond Fragment", phantom: "Amethite", thunder: "Gold Bar" }
-  for (const kit of KITS14) {
+  const main = { spider: "Copper Wire", teleporter: "Moonstone", chrono: "Wood Clock", engineer: "Machine Parts", frost: "Ice", guardian: "Iron Bar", magnet: "Rubellite", glider: "Diamond Fragment", phantom: "Amethite", thunder: "Gold Bar", trapper: "Iron Spikes" }
+  for (const kit of ALL_KITS) {
     const { s, ids } = match(3, "infection", { kit })
     spread(s, ids)
     const me = role(s, "runner")[0], p = s.players[me]
@@ -1308,7 +1368,7 @@ test("Kit の分類: アイテム型はアイテムだけ、常時型は空中�
 })
 
 test("操作感: 地上のジャンプでは技が出ない・通知の遅れや欠けに強い・使い切ったら普通の空中ジャンプも出ない", () => {
-  for (const kit of KITS14) {
+  for (const kit of ALL_KITS) {
     const { s, me, p } = ability(kit, 1, [10.5, 0, 36.5], [1, 0.3, 0], { before: (s, me) => s.secs(3) })
     s.until(() => p.ground, 5, "着地"); s.step(3)
     const n = () => st(s, me, "airMoves")
@@ -1566,8 +1626,8 @@ test("コードの読み込み直し・未建築・消えたマップ", () => {
   clean(w)
 })
 
-test("通し: 14人の自動プレイで4モードを3ステージ", () => {
-  const { s, ids } = lobby(14, { real: true })
+test("通し: 15人の自動プレイで4モードを3ステージ", () => {
+  const { s, ids } = lobby(15, { real: true })
   const kits = s.eval("KIT_KEYS")
   ids.forEach((id, i) => s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${kits[i]}"`))
   s.eval("var uses = {}, fire0 = fire; fire = (s, slot, q) => { const ok = fire0(s, slot, q); if (ok) uses[s.mKit + slot] = (uses[s.mKit + slot] || 0) + 1; return ok }")
@@ -1595,7 +1655,7 @@ test("通し: 14人の自動プレイで4モードを3ステージ", () => {
   for (let i = 0; i < 12; i++) {
     const mode = (i % 4) + 1
     s.say(ids[0], "!start " + mode + " " + ((i % 3) + 1))
-    s.until(() => s.eval("M && M.phase") === "result", 420, "試合 " + mode)
+    s.until(() => s.eval("M && M.phase") === "result", 500, "試合 " + mode)
     s.until(() => s.eval("M") === null, 10, "ロビー")
     ends++
     s.secs(1)
@@ -1607,7 +1667,7 @@ test("通し: 14人の自動プレイで4モードを3ステージ", () => {
   assert.ok(Object.values(s.meshes).every((m) => s.eval("NPCS").some((n) => n.name === m.name)), "残像やワイヤーが残った")
   assert.ok(ids.every((id) => st(s, id, "st.games") === 12))
   const uses = s.eval("uses")
-  assert.strictEqual(Object.keys(uses).length, 28, "使われた能力 " + JSON.stringify(uses))
+  assert.strictEqual(Object.keys(uses).length, 30, "使われた能力 " + JSON.stringify(uses))
   console.log("    最大の引数:", s.maxArg, "バイト  使った API:", s.used.size, " タッチ合計:", ids.reduce((n, id) => n + st(s, id, "tags"), 0))
 })
 

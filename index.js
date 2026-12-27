@@ -281,6 +281,11 @@ const KITS = {
     main: { name: "急降下", item: "Gold Bar", cd: 4500, text: "真下へ急降下 (地上なら跳び上がってから)。着地すると4秒大きく加速し、周囲6ブロックの敵を2秒 スロー", use: useDive },
     sub: { name: "落雷", item: "Gold Fragment", cd: 13000, text: "見ている敵とその周囲5ブロックの敵を2.5秒 強スロー (26ブロック)", use: useBolt },
   },
+  trapper: {
+    name: "罠師", price: 300, color: COL.ice, icon: "Iron Spikes", passive: "移動が速い", speed: 1.12,
+    main: { name: "氷の罠", item: "Iron Spikes", cd: 4000, text: "足元に敵には見えない罠を置く (同時に3個、4個目で古い物が消える)。近づいた敵は3秒 光って氷漬けになる", use: useTrap },
+    sub: { name: "一斉起爆", item: "Molten Cog", cd: 14000, text: "置いた罠の周囲5ブロックにいる敵を氷漬けにする", use: useTrapBlast },
+  },
   // --- 常時型 ---
   runner: {
     name: "ランナー", price: 0, color: COL.green, icon: "Raw Voltite", passive: "移動が少し速い", speed: 1.06,
@@ -367,6 +372,8 @@ let dummies = []        // 練習部屋の人形
 let sessionSeq = 0
 let tasks = []          // 予約した処理
 let temps = []          // 一時設置したブロック
+let traps = []          // 罠師の罠 (ブロックは置かないので、敵の画面には何も出ない)
+let trapSeq = 0
 let build = null        // 建築の進行状況
 let mapReady = null     // null = 未確認
 let mapPartial = false  // 建築で飛ばしたマスがある
@@ -757,16 +764,18 @@ const roleKey = (s) => (s.role === "lobby" && s.afk ? "afk" : s.role)
 function applyLook(s) {
   const r = ROLES[roleKey(s)]
   const hidden = s.invisUntil > now()
+  const ice = iced(s)
   ent(s, "nameTagInfo", hidden ? { content: [] } : {
+    ...(ice ? { border: { colour: COL.ice, style: "glow" } } : null),
     content: [txt(r.tag + s.name, r.tag ? r.color : COL.white)],
     subtitle: [txt("【" + titleOf(s.title).name + "】 ", titleOf(s.title).color), txt(kitNow(s).name, kitNow(s).color)],
   })
-  ent(s, "overlayColour", hidden ? null : r.tint || null)
+  ent(s, "overlayColour", hidden ? null : ice ? "#7fdfff" : r.tint || null)
   ent(s, "canSee", s.role !== "spec")
   attach(s, "HeadMesh", hidden ? null : r.hat, [0, 0.95, 0])
   const wrap = s.slowUntil > now() ? s.wrap : null   // クモの巣・時間停止を受けている間の見た目
   attach(s, "TorsoNode", s.role === "frozen" ? ["Ice", [1.15, 2.1, 1.15]] : wrap && [wrap, [1.15, 2, 1.15]], [0, 0, 0])
-  opt(s, "cameraTint", s.role === "frozen" ? [0.55, 0.85, 1, 0.25] : wrap === "Cobweb" ? [1, 1, 1, 0.2] : wrap === "Snow" ? [0.6, 0.85, 1, 0.25] : wrap ? [1, 0.8, 0.3, 0.25] : null)
+  opt(s, "cameraTint", s.role === "frozen" ? [0.55, 0.85, 1, 0.25] : wrap === "Cobweb" ? [1, 1, 1, 0.2] : wrap === "Snow" || wrap === "Ice" ? [0.6, 0.85, 1, 0.25] : wrap ? [1, 0.8, 0.3, 0.25] : null)
 }
 function setRole(s, role) {
   s.role = role
@@ -976,7 +985,10 @@ function openShop(s, category) {
 // 8. 移動の状態 (速度・効果・固定)
 // ----------------------------------------------------------------------------
 function boost(s, mul, ms) { s.boostMul = mul; s.boostUntil = now() + ms }
+// 罠の氷漬け。凍結鬼ごっこの氷漬け (役割) とは別で、時間がたつと溶ける
+const iced = (s) => s.slowMul === 0 && s.slowUntil > now()
 function slow(s, mul, ms, wrap) {
+  if (iced(s)) return   // 弱いスローで氷が早く溶けないように
   s.slowMul = mul
   s.slowUntil = now() + ms
   s.wrap = wrap || null
@@ -987,7 +999,7 @@ function slow(s, mul, ms, wrap) {
 // いまの状態から速度と効果を決めて、変わったものだけ反映する
 function syncMove(s) {
   const t = now()
-  const stuck = !!s.hold || s.role === "frozen"
+  const stuck = !!s.hold || s.role === "frozen" || iced(s)
   const boosted = s.boostUntil > t
   const slowed = s.slowUntil > t
   const invis = s.invisUntil > t
@@ -1089,7 +1101,7 @@ function useItem(s, slot) {
   const t = now()
   const held = t - s.lastAlt < 220   // 押しっぱなし・二重の通知
   s.lastAlt = t
-  if (!playing(s) || s.hold || s.role === "frozen") return
+  if (!playing(s) || s.hold || s.role === "frozen" || iced(s)) return
   // フックで飛んでいる途中にもう一度使うと、糸を切って上へ跳ねる
   if (slot === "main" && t < s.hookUntil) {
     if (!held) releaseHook(s)
@@ -1142,7 +1154,7 @@ function giveItem(s, slot) {
 // --- 空中ジャンプで出る移動技 (常時型の通常能力と、クロノの二段ジャンプ) ---
 function canMove(s) {
   const t = now()
-  if (s.role === "frozen" || s.hold) return false
+  if (s.role === "frozen" || s.hold || iced(s)) return false
   if (t < s.hookUntil) return true                       // フックの切り離し
   if (byItem(KITS[s.mKit])) return !!KITS[s.mKit].double && s.airMoves < 1
   if (s.wall && t - s.kickAt > 180) return true          // 壁キックは何度でも
@@ -1187,7 +1199,7 @@ function tickAir(s) {
   allowJump(s)
 }
 function onJump(s) {
-  if (!playing(s) || s.hold || s.role === "frozen") return
+  if (!playing(s) || s.hold || s.role === "frozen" || iced(s)) return
   // 通知が少し遅れて届き、もう足が離れていることがある。離れた直後の最初のジャンプは、地面からのジャンプとして扱う
   const first = s.airTicks <= 2 && !s.offGround
   if (first || onGround(s)) { Object.assign(s, freshAir(), { offGround: true }); allowJump(s) } else if (now() - s.jumpedAt > 60) airJump(s)
@@ -1213,7 +1225,7 @@ function doubleJump(s) {
 // R キー・画面のボタン
 function moveButton(s) {
   if (byItem(KITS[s.mKit])) return useItem(s, "main")
-  if (!playing(s) || s.hold || s.role === "frozen") return
+  if (!playing(s) || s.hold || s.role === "frozen" || iced(s)) return
   if (onGround(s)) return small(s, "空中でもう一度ジャンプ!", COL.gray)
   if (canMove(s)) moveTech(s)
   allowJump(s)
@@ -1680,6 +1692,89 @@ function useBolt(s, d) {
   }
   soundAt(o.pos, "zapAccent2", 0.9, 0.9)
   big(s, hit.length > 1 ? hit.length + "人に落雷!" : o.name.slice(0, 16) + " に落雷!", COL.gold, 32)
+  return true
+}
+
+// --- 罠師 ---
+const trapsOf = (s) => traps.filter((g) => g.owner === s)
+function useTrap(s) {
+  let y = fl(s.pos[1] + 0.05)
+  for (let i = 0; i < 6 && !solid(s.pos[0], y - 1, s.pos[2]); i++) y--
+  if (!solid(s.pos[0], y - 1, s.pos[2])) return "床の上で使おう"
+  const mine = trapsOf(s)
+  if (mine.length >= 3) dropTraps([mine[0]])
+  traps.push({ id: "trap" + ++trapSeq, owner: s, practice: s.practice, pos: [s.pos[0], y, s.pos[2]], readyAt: now() + 600, seen: [] })
+  small(s, "罠を設置 (" + trapsOf(s).length + "/3)", COL.ice)   // 音と演出は本人だけ。敵に場所を知らせない
+  sound(s, "rpgMetalClick", 0.7, 0.8)
+  tickTraps(true)
+  return true
+}
+function dropTraps(list) {
+  for (const g of list) for (const o of g.seen) if (P[o.id] === o) call("clearDirectionArrow", o.id, g.id)
+  traps = traps.filter((g) => list.indexOf(g) < 0)
+}
+// 罠の効く相手。氷が溶けた直後は、続けて凍らない
+const trapFoes = (g, r) => targets(g.owner).filter((o) => o !== g.owner && !allied(g.owner, o) && o.role !== "frozen" && o.safeUntil < now() && !((o.iceSafe || 0) > now()) &&
+  Math.sqrt((o.pos[0] - g.pos[0]) ** 2 + (o.pos[2] - g.pos[2]) ** 2) <= r && o.pos[1] > g.pos[1] - 1.5 && o.pos[1] < g.pos[1] + Math.max(2.8, r - 1))
+function tickTraps(show) {
+  // 持ち主がいなくなった・試合が終わった・Kit を変えた罠は片付ける
+  dropTraps(traps.filter((g) => P[g.owner.id] !== g.owner || !playing(g.owner) || g.practice !== g.owner.practice || g.owner.mKit !== "trapper"))
+  for (const g of traps) {
+    if (show === true || tickN % 10 === 0) {
+      // 目印は本人と味方の画面だけに出す。途中で敵になった人からは消す
+      for (const o of g.practice ? [g.owner] : players()) {
+        const i = g.seen.indexOf(o)
+        if (allied(g.owner, o)) {
+          call("setDirectionArrow", o.id, g.id, [g.pos[0], g.pos[1] + 0.3, g.pos[2]], "罠", true, { color: COL.ice })
+          if (i < 0) g.seen.push(o)
+        } else if (i >= 0) { g.seen.splice(i, 1); call("clearDirectionArrow", o.id, g.id) }
+      }
+    }
+    if (g.readyAt > now() || (!g.practice && M.phase !== "play")) continue
+    const list = trapFoes(g, 2.5)
+    if (list.length) springTrap(g, list)
+  }
+}
+function springTrap(g, list) {
+  dropTraps([g])
+  for (const o of list) iceUp(o)
+  ring(g.pos, 2.5, [150, 230, 255], "glint", 0.6)
+  preset("lightBlueFirecrackerLarge", g.pos)
+  soundAt(g.pos, "glass1", 1, 0.8)
+  big(g.owner, list.map((o) => o.name.slice(0, 12)).slice(0, 2).join("、") + " が罠にかかった!", COL.ice, 32)
+  sound(g.owner, "exp_collect", 0.7, 1.3)
+}
+function iceUp(o) {
+  o.slowUntil = 0
+  if (!o.dummy) {
+    o.flingId++   // 飛んでいる途中の動きを止める
+    o.boostUntil = o.invisUntil = o.hookUntil = o.floatUntil = o.dive = 0
+    o.buffer = ""
+    call("setVelocity", o.id, 0, 0, 0)
+  } else o.vel = null
+  slow(o, 0, 3000, "Ice")
+  o.iceSafe = now() + 4500
+  if (!o.dummy) syncMove(o)
+  big(o, "罠にかかった! 氷漬け", COL.ice, 40)
+  shake(o, 0.4, 250)
+  // 溶けるまで光り続けて、居場所が遠くからも分かる
+  for (let i = 0; i < 10; i++) later(i * 300, () => {
+    if (!iced(o)) return
+    beam(o.pos, [150, 230, 255], 24, 5)
+    ring(o.pos, 0.9, [190, 240, 255], "glint", 0.5)
+    if (i % 2 === 0) preset("glowingOuter", o.pos)
+  })
+}
+function useTrapBlast(s) {
+  const mine = trapsOf(s)
+  if (!mine.length) return "罠を置いていない"
+  let n = 0
+  for (const g of mine) {
+    const list = trapFoes(g, 5)
+    if (list.length) { n += list.length; springTrap(g, list) }
+  }
+  if (!n) return "罠の近くに敵がいない"
+  big(s, n + "人を氷漬けにした!", COL.ice, 36)
   return true
 }
 
@@ -2154,7 +2249,7 @@ function leaveMatch(s) {
 function tryTouch(a, b, via) {
   if (!a || !b || a === b || !inPlay(a) || !inPlay(b)) return
   const t = now()
-  if (a.role === "frozen" || t < a.noTouchUntil || t < b.safeUntil) return
+  if (a.role === "frozen" || iced(a) || t < a.noTouchUntil || t < b.safeUntil) return
   MODES[M.mode].touch(a, b, via)
 }
 // タッチできる組み合わせだけ距離を調べる
@@ -2432,9 +2527,11 @@ function tickDummy(d) {
     moveDummy(d, [d.home[0] + Math.sin(d.step) * d.walk, d.home[1], d.home[2]])
     d.homeAt = 0
   }
-  const tag = slowed ? "鈍足 " + ((d.slowUntil - t) / 1000).toFixed(1) + "秒" : "近づくとタッチの練習"
+  const ice = iced(d)
+  const tag = slowed ? (ice ? "氷漬け " : "鈍足 ") + ((d.slowUntil - t) / 1000).toFixed(1) + "秒" : "近づくとタッチの練習"
   if (tag !== d.tag) {
     d.tag = tag
+    if (ice !== !!d.ice) { d.ice = ice; call("setTargetedPlayerSettingForEveryone", d.id, "overlayColour", ice ? "#7fdfff" : null, true) }
     call("setTargetedPlayerSettingForEveryone", d.id, "nameTagInfo", { content: [txt(d.name, COL.white)], subtitle: [txt(tag, slowed ? COL.gold : COL.gray)] }, true)
   }
 }
@@ -2988,6 +3085,7 @@ tick = () => {
     runTasks()
     if (build) guard("build", build.phase === "plan" ? planStep : placeStep)
     if (temps.length) guard("temps", tickTemps)
+    if (traps.length) guard("traps", tickTraps)
     if (M) guard("match", matchTick)
     guard("practice", tickPractice)
     if (now() >= nextSecAt) { nextSecAt = now() + 1000; everySecond() } else {
