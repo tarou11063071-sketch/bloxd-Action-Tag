@@ -53,7 +53,6 @@ const CFG = {
   speedFov: 1.6,         // 速く動いたときに視野が広がる強さ (1 が標準)
   bufferMs: 350,         // クールタイムがあと少しのときの先行入力を受け付ける時間
   hookAssist: 0.12,      // フックが外れたとき、近くの壁を探す広さ
-  practiceCdMs: 1000,    // 練習部屋でのクールタイムの上限 (本番より短くして何度も試せるように)
   gravity: 20,           // 打ち上げ計算用の重力 (Bloxd の標準値)
 
   // --- 建築 ---
@@ -1094,11 +1093,10 @@ function fire(s, slot, quiet) {
   }
   if (slot === "main") s.surgeUntil = t + CFG.surgeMs
   if (!a.cd) return true
-  const cd = s.practice ? Math.min(a.cd, CFG.practiceCdMs) : a.cd
-  s.cd[slot] = t + cd
+  s.cd[slot] = t + a.cd
   s.cooling[slot] = true
   giveItem(s, slot)
-  if (slot === "main" || !byItem(KITS[s.mKit])) call("initiateMiddleScreenBar", s.id, cd)
+  if (slot === "main" || !byItem(KITS[s.mKit])) call("initiateMiddleScreenBar", s.id, a.cd)
   return true
 }
 // アイテム型は 1 番が通常能力で 2 番がスキル。常時型は 1 番がスキル
@@ -2089,7 +2087,7 @@ function keepInLobby(s) {
 }
 
 // --- 練習部屋 ---
-// クールタイムが短く、人形を相手に全部の Kit を試せる部屋。コインや記録は増えない。
+// クールタイムは試合と同じ。人形を相手に全部の Kit を試せる部屋。コインや記録は増えない。
 // 試合の待機人数に数えられ、始まるときはそのまま試合へ移動する
 const ROOM = { at: CFG.practice, size: 24, height: Math.max(14, CFG.ceiling.practice), spawn: [12, 0, 20.5] }
 // 人形の立つ場所。walk があれば左右にその幅だけ歩く

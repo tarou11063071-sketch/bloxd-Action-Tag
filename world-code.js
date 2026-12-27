@@ -53,7 +53,6 @@ const CFG = {
   speedFov: 1.6,         // 速く動いたときに視野が広がる強さ (1 が標準)
   bufferMs: 350,         // クールタイムがあと少しのときの先行入力を受け付ける時間
   hookAssist: 0.12,      // フックが外れたとき、近くの壁を探す広さ
-  practiceCdMs: 1000,    // 練習部屋でのクールタイムの上限 (本番より短くして何度も試せるように)
   gravity: 20,           // 打ち上げ計算用の重力 (Bloxd の標準値)
 
   // --- 建築 ---
@@ -61,7 +60,7 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (ccc6841ee471)。直すときは index.js を変えて node build.js を実行する
+// ここから下は index.js を短くしたもの (521e6192aedf)。直すときは index.js を変えて node build.js を実行する
 const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=7;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
@@ -235,8 +234,8 @@ const o=now();const n=o-e.lastAlt<220;e.lastAlt=o;if(!playing(e)||e.hold||e.role
 ;if(e.cd[t]-o<=CFG.bufferMs){e.buffer=t;return}coolingMsg(e,t);return}e.buffer="";fire(e,t,n)}function coolingMsg(e,t){if(now()-e.cdMsgAt<400)return;e.cdMsgAt=now()
 ;small(e,KITS[e.mKit][t].name+"  あと "+((e.cd[t]-now())/1e3).toFixed(1)+"秒",COL.gray);sound(e,"uiClick",.3,.7)}function fire(e,t,o){const n=now();const i=KITS[e.mKit][t];e.lookDir=look(e)
 ;e.pos=call("getPosition",e.id)||e.pos;const r=i.use(e,e.lookDir);if(r!==true){if(!o&&r){small(e,r,COL.gray);sound(e,"uiClick",.3,.7)}return false}if(t==="main")e.surgeUntil=n+CFG.surgeMs
-;if(!i.cd)return true;const s=e.practice?Math.min(i.cd,CFG.practiceCdMs):i.cd;e.cd[t]=n+s;e.cooling[t]=true;giveItem(e,t);if(t==="main"||!byItem(KITS[e.mKit]))call("initiateMiddleScreenBar",e.id,s)
-;return true}function giveItem(e,t){const o=KITS[e.mKit];const n=e.cooling[t];call("setItemSlot",e.id,t==="sub"&&byItem(o)?1:0,o[t].item,null,{customDisplayName:o[t].name,
+;if(!i.cd)return true;e.cd[t]=n+i.cd;e.cooling[t]=true;giveItem(e,t);if(t==="main"||!byItem(KITS[e.mKit]))call("initiateMiddleScreenBar",e.id,i.cd);return true}function giveItem(e,t){
+const o=KITS[e.mKit];const n=e.cooling[t];call("setItemSlot",e.id,t==="sub"&&byItem(o)?1:0,o[t].item,null,{customDisplayName:o[t].name,
 customDescription:"右クリック: "+o[t].text+(byItem(o)?"":"\n空中でジャンプ: "+o.main.text),customAttributes:{bar:{fraction:n?.05:1,colour:n?COL.red:COL.green}}})}function canMove(e){const t=now()
 ;if(e.role==="frozen"||e.hold)return false;if(t<e.hookUntil)return true;if(byItem(KITS[e.mKit]))return false;if(e.wall&&t-e.kickAt>180)return true;return e.airMoves<KITS[e.mKit].main.air}
 function onGround(e){const t=call("getPosition",e.id)||e.pos;for(const e of[-.29,.29])for(const o of[-.29,.29]){if(solid(t[0]+e,t[1]-.25,t[2]+o)&&!solid(t[0]+e,t[1]+.3,t[2]+o))return true}return false

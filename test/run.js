@@ -391,7 +391,7 @@ test("練習部屋: 8つのKitの能力が人形と足場に効き、すぐ使�
       use(slot, d)
       if (slot || s.eval(`KITS.${kit}.main.cd`)) {
         assert.ok(st(s, me, "cd")[key] > s.t, kit + " " + key + " が使えない")
-        assert.ok(st(s, me, "cd")[key] - s.t <= 1000, "クールタイムが長い")
+        assert.ok(st(s, me, "cd")[key] - s.t <= s.eval(`KITS.${kit}.${key}.cd`), "クールタイムが長い")
       } else assert.ok(st(s, me, "surgeUntil") > s.t, kit + " の移動技が出ない")
       if (kit === "spider" && slot) assert.ok(dummy(s, 0).slowUntil > s.t)
       if (kit === "chrono" && slot) assert.ok(dummy(s, 0).slowUntil > s.t)
@@ -409,6 +409,47 @@ test("練習部屋: 8つのKitの能力が人形と足場に効き、すぐ使�
     s.secs(4)
     assert.strictEqual(s.world.size, w.size, "ブロックが残った")
   }
+})
+
+test("クールタイム: 練習部屋と試合で同じ。8つのKitの全能力を実際に使って測る", () => {
+  const table = {}
+  for (const kit of ["spider", "teleporter", "chrono", "engineer", "runner", "jumper", "ninja", "blaster"]) {
+    for (const place of ["試合", "練習"]) {
+      let s, me
+      if (place === "試合") {
+        const m = match(3, "infection", { kit })
+        s = m.s; me = role(s, "runner")[0]
+        spread(s, m.ids)
+      } else {
+        const l = lobby(1)
+        s = l.s; me = l.ids[0]
+        s.say(me, "!practice " + kit)
+        s.secs(2)
+      }
+      const item = itemKit(s, me), p = s.players[me]
+      s.eval("var log = [], fire0 = fire; fire = (s, slot, q) => { const ok = fire0(s, slot, q); if (ok) log.push([slot, now()]); return ok }; findHook = () => ({ x: 0, y: 121, z: 0, face: [0, 1, 0], dist: 3, pos: [...P[Object.keys(P)[0]].pos] })")
+      // 対象が要るスキルのために、相手をいつも近くへ置く (タッチで待ち時間が消えないよう、触れない距離)
+      const spot = p.pos.slice()
+      const foe = () => {
+        p.pos = spot.slice(); p.vel = [0, 0, 0]
+        if (kit === "engineer") p.pos[0] += (s.eval("log.length") % 3) * 2   // 前に置いた台が残っているマスを避ける
+        const q = [spot[0] + 4, spot[1], spot[2]]
+        if (place === "試合") { const o = role(s, "oni")[0]; s.players[o].pos = q } else s.eval(`dummies.forEach((d) => { d.walk = 0; d.homeAt = 0; d.vel = null; d.pos = [${spot[0]}, ${spot[1]}, ${spot[2] - 4}]; d.home = d.pos.slice() })`)
+        aim(s, me, place === "試合" ? [1, 0, 0] : [0, 0, -1])
+      }
+      for (const slot of item ? [0, 1] : [1]) {
+        const key = slot ? "sub" : "main"
+        s.eval(`log.length = 0; P["${me}"].cd.main = P["${me}"].cd.sub = 0; P["${me}"].hookUntil = 0`)
+        for (let i = 0; i < 400 && s.eval(`log.filter((e) => e[0] === "${key}").length`) < 2; i++) { foe(); s.step(); if (i % 5 === 0) act(s, me, slot) }
+        const at = JSON.parse(s.eval(`JSON.stringify(log.filter((e) => e[0] === "${key}").map((e) => e[1]))`))
+        assert.strictEqual(at.length, 2, place + " " + kit + " " + key + " が2回使えない")
+        const want = s.eval(`KITS.${kit}.${key}.cd`)
+        ;(table[kit + " " + key] = table[kit + " " + key] || { 設定: want })[place] = at[1] - at[0]
+      }
+    }
+  }
+  console.log(Object.keys(table).map((k) => "    " + k + ": 設定 " + table[k].設定 / 1000 + "秒  試合 " + (table[k].試合 / 1000).toFixed(2) + "秒  練習 " + (table[k].練習 / 1000).toFixed(2) + "秒").join("\n"))
+  for (const k in table) for (const place of ["試合", "練習"]) assert.ok(Math.abs(table[k][place] - table[k].設定) <= 100, k + " " + place + " " + table[k][place])
 })
 
 test("練習部屋: タッチの練習・歩く人形・壁キック", () => {
