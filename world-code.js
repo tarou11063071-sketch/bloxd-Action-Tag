@@ -59,8 +59,8 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (b3760b197b7e)。直すときは index.js を変えて node build.js を実行する
-const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=5;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
+// ここから下は index.js を短くしたもの (1eea8cf9cf39)。直すときは index.js を変えて node build.js を実行する
+const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=6;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
 ;hitFx(t.pos,"redFirecrackerLarge","horrorAccent1",.8,1.2);tellOthers([e,t],t.name+" が鬼になった",COL.red);if(!withRole("runner").length)this.oniWin()},timeUp(){
@@ -100,7 +100,7 @@ main:{name:"ロケット・ジャンプ",item:"Magmasteel Fragment",cd:0,air:1,t
 ;const kitText=e=>(byItem(e)?"1番のアイテム: "+e.main.name+" ("+e.main.cd/1e3+"秒)":"空中でジャンプ: "+e.main.name+" (着地するたび"+e.main.air+"回)")+"\n"+e.main.text+"\n"+(byItem(e)?"2":"1")+"番のアイテム: "+e.sub.name+" ("+e.sub.cd/1e3+"秒)\n"+e.sub.text+"\n特性: "+e.passive
 ;const KIT_KEYS=Object.keys(KITS);const FREE_KITS=KIT_KEYS.filter(e=>KITS[e].price===0);const STAGES={tower:{name:"ネオンタワー",color:COL.blue,icon:"Cyan Concrete",text:"40x40 の広いステージ。3階建ての塔と太い柱。5人以上向き。",
 at:{},size:40,height:Math.max(22,CFG.ceiling.tower),plan:towerPlan,players:[5,99],watch:[19.5,17,19.5],lead:[[19.5,15,18.5],[20.5,15,21.5],[18.5,15,21.5],[21.5,15,18.5]],
-spawns:[[2.5,6,2.5],[37.5,6,37.5],[37.5,6,2.5],[2.5,6,37.5],[20,6,1.5],[20,6,38.5],[1.5,11,20],[38.5,11,20],[3.5,0,14.5],[36.5,0,25.5],[25.5,0,4.5],[14.5,0,35.5],[3.5,0,25.5],[36.5,0,14.5],[15.5,0,6.5],[24.5,0,33.5]]
+spawns:[[2.5,6,2.5],[37.5,6,37.5],[36.5,0,3.5],[3.5,0,36.5],[20,6,1.5],[20,6,38.5],[1.5,11,20],[38.5,11,20],[3.5,0,14.5],[36.5,0,25.5],[25.5,0,4.5],[14.5,0,35.5],[3.5,0,25.5],[36.5,0,14.5],[15.5,0,6.5],[24.5,0,33.5]]
 },box:{name:"クロスボックス",color:COL.orange,icon:"Orange Concrete",text:"24x24 のせまい箱。橋と台が近く、休む間もない接近戦。2〜6人向き。",at:CFG.box,size:24,height:Math.max(14,CFG.ceiling.box),plan:boxPlan,players:[2,7],
 watch:[12,10,12],lead:[[10.5,10,10.5],[13.5,10,13.5],[10.5,10,13.5],[13.5,10,10.5]],
 spawns:[[1.5,0,1.5],[22.5,0,22.5],[22.5,0,1.5],[1.5,0,22.5],[3.5,9,1.5],[20.5,9,22.5],[20.5,9,1.5],[3.5,9,22.5],[1.5,7,11.5],[22.5,7,12.5],[6.5,0,20.5],[17.5,0,3.5],[1.5,0,17.5],[22.5,0,6.5],[8.5,0,1.5],[15.5,0,22.5]]
@@ -339,7 +339,7 @@ playAt:i+CFG.introSec*1e3,endsAt:0,roundEndsAt:0,passLockUntil:0,warned:false,co
 ;Object.assign(e,freshMatchState(e.kit));e.inMatch=true;e.creative=call("getClientOption",e.id,"creative")===true}n.start(o);const r=shuffle(stage.lead);const s=shuffle(stage.spawns);let l=0,a=0
 ;for(const e of o){const t=FAST_ROLES[e.role]||e.role==="crown";enterArena(e,t?r[l++%r.length]:s[a++%s.length],t);const o=ROLES[e.role];big(e,n.name,n.color,56,1500)
 ;small(e,"ステージ: "+stage.name,stage.color);laterFor(e,500,()=>big(e,"あなたは "+o.label,o.color,40,1500))}if(M.solo)say(o[0],"1人なので練習モードです (コインと勝敗なし)",COL.gray);votesChanged();for(let e=3;e>=1;e--){
-later((CFG.introSec-e)*1e3,()=>{if(M.phase!=="intro")return;for(const t of joined()){big(t,String(e),COL.white,64,800);sound(t,"game_start_countdown_0"+(4-e),.8,1)}},true)}return true}
+later((CFG.introSec-e)*1e3,()=>{if(M.phase!=="intro")return;for(const t of joined()){big(t,String(e),COL.white,64,800);sound(t,"game_start_countdown_0"+(4-e),.5,1)}},true)}return true}
 function armKit(e,t){if(e.practice&&t){e.flingId++;Object.assign(e,{mKit:t,cd:{main:0,sub:0},cooling:{main:false,sub:false},buffer:"",hookUntil:0,hist:[],boostUntil:0,invisUntil:0,surgeUntil:0,
 trail:null},freshAir())}const o=KITS[e.mKit];opt(e,"fallDamage",!o.noFall);opt(e,"airJumpCount",0);opt(e,"crosshairText","");opt(e,"customButtons",[{id:"main",icon:o.main.item,keycode:"KeyR",
 description:o.main.name},{id:"sub",icon:o.sub.item,keycode:"KeyF",description:o.sub.name}]);call("clearInventory",e.id);if(byItem(o))giveItem(e,"main");giveItem(e,"sub")
@@ -347,7 +347,7 @@ description:o.main.name},{id:"sub",icon:o.sub.item,keycode:"KeyF",description:o.
 ;opt(e,"movementBasedFovScale",CFG.speedFov);call("setHealth",e.id,100)}function enterArena(e,t,o){readyBody(e);armKit(e);opt(e,"highlightedHotbarSlots",byItem(KITS[e.mKit])?[0,1]:[0])
 ;const n=ap(t[0],t[1],t[2]);holdAt(e,n);const i=ap(stage.size/2,0,stage.size/2);const r=o?-1:1;call("setCameraDirection",e.id,[(i[0]-n[0])*r||.1,r<0?-.6:0,(i[2]-n[2])*r||.1])}function beginPlay(){
 const e=now();const t=MODES[M.mode];M.phase="play";M.endsAt=e+(CFG.modeSec[M.mode]||(M.solo?120:36e3))*1e3;if(t.begin)t.begin();for(const e of joined()){release(e);e.hudDirty=true
-;big(e,"START!",COL.gold,64,1e3);sound(e,"game_start_countdown_final",.9,1);const t=ROLES[e.role];laterFor(e,700,()=>small(e,t.goal||"能力を試そう",t.color));const o=KITS[e.mKit]
+;big(e,"START!",COL.gold,64,1e3);sound(e,"game_start_countdown_final",.6,1);const t=ROLES[e.role];laterFor(e,700,()=>small(e,t.goal||"能力を試そう",t.color));const o=KITS[e.mKit]
 ;laterFor(e,1900,()=>small(e,(byItem(o)?"1番のアイテム: ":"空中でもう一度ジャンプ: ")+o.main.name,o.color));laterFor(e,3100,()=>small(e,(byItem(o)?"2":"1")+"番のアイテム: "+o.sub.name,o.color))
 ;laterFor(e,6e3,()=>opt(e,"highlightedHotbarSlots",[]))}}function endMatch(e,t,o){if(!M||M.phase==="result")return;M.phase="result";M.resultUntil=now()+CFG.resultSec*1e3;clearTemps();const n=M.solo
 ;for(const i of joined()){const r=e.indexOf(i)>=0;call("clearDirectionArrow",i.id,null);i.boostUntil=i.slowUntil=i.invisUntil=0;i.hold=null;const s=i.role==="runner";if(i.role==="frozen"){
@@ -370,21 +370,21 @@ function updateArrows(){const e={oni:["runner","逃走者",COL.blue],bomb:["aliv
 const o=e[t.role];const n=o&&nearest(t,withRole(o[0]));if(n)call("setDirectionArrow",t.id,"target",[n.pos[0],n.pos[1]+1,n.pos[2]],o[1],true,{color:o[2]
 });else if(t.arrow)call("clearDirectionArrow",t.id,"target");t.arrow=!!n}}function matchSecond(){const e=now();if(M.phase==="play"){const t=MODES[M.mode];if(t.everySec)t.everySec()
 ;for(const e of players()){if(!M.solo&&SURVIVE_ROLES[e.role]&&++e.survive>=CFG.coin.surviveSec){e.survive=0;e.st.earned+=CFG.coin.survive;addCoins(e,CFG.coin.survive)}
-if(!inArena(e.pos,-1))teleport(e,ap(...pick(stage.spawns)))}const o=M.mode==="hot_potato"&&!M.solo?M.roundEndsAt:M.endsAt;const n=Math.ceil((o-e)/1e3)
-;if(n<=(M.mode==="hot_potato"?5:10)&&n>0)soundMatch("beep",.5,n<=3?1.5:1);if(n<=30&&!M.warned&&M.mode!=="hot_potato"){M.warned=true;for(const e of joined())big(e,"残り30秒!",COL.red,40)}}
-for(const e of withRole("spec"))if(!inArena(e.pos,-1))teleport(e,ap(...stage.watch))}function matchTick(){const e=now();if(M.phase==="intro"&&e>=M.playAt)beginPlay();if(M.phase==="play"){touchNear()
-;if(!M||M.phase!=="play")return;for(const e of players()){tickKit(e);if(!M||M.phase!=="play")return}if(tickN%4===0)updateArrows();const t=MODES[M.mode]
-;if(t.everyTick&&!M.solo)t.everyTick();else if(e>=M.endsAt){if(M.solo)endMatch([],"",COL.white);else t.timeUp()}}else if(M.phase==="result"&&e>=M.resultUntil)closeMatch()}function lockItems(e,t){
-for(const o of["canChange","inventoryItemsMoveable","useFullInventory","canCraft","canPickUpItems"])opt(e,o,!t)}const LOBBY_ITEMS=[{item:"Gold Coin",name:"Kitショップ",does:"開く",page:"kit"},{
-item:"Diamond",name:"モード投票",does:"開く",page:"mode"},{item:"Gold Key",name:"ステージ投票",does:"開く",page:"stage"},{item:"Star Alloy",name:"称号",does:"開く",page:"title"},{item:"Iron Sword",name:"練習部屋",does:"入る",
-run:e=>enterPractice(e)}];const isBuilder=e=>!e.inMatch&&!e.practice&&isAdmin(e)&&call("getClientOption",e.id,"creative")===true;function enterLobby(e){quitPractice(e)
-;Object.assign(e,freshMatchState(e.kit));e.hold=null;e.role="lobby";e.ready=!!mapReady;call("clearDirectionArrow",e.id,null);opt(e,"canFly",false);opt(e,"fallDamage",false);opt(e,"airJumpCount",0)
-;opt(e,"customButtons",[]);opt(e,"crosshairText","");opt(e,"movementBasedFovScale",1);applyLook(e);syncMove(e);refreshKitShop(e);refreshVoteShop(e);refreshTitleShop(e);refreshPracticeShop(e)
-;e.hudDirty=true;if(!mapReady)return;lockItems(e,!isBuilder(e));opt(e,"showKillfeed",false);opt(e,"visionMinLightColour","#8c8c8c");call("clearInventory",e.id)
-;LOBBY_ITEMS.forEach((t,o)=>call("setItemSlot",e.id,o,t.item,null,{customDisplayName:t.name,customDescription:"右クリックで"+t.does}));call("setSelectedInventorySlotI",e.id,0);call("setHealth",e.id,100)
-;const t=all().indexOf(e);holdAt(e,lp(LOBBY_SPAWN[0]-2+t%5,LOBBY_SPAWN[1],LOBBY_SPAWN[2]),true);call("setCameraDirection",e.id,[0,0,-1])}function lobbySecond(){if(build||!mapReady){lobbyEndsAt=0
-;return}const e=waiting().length;if(e<CFG.minPlayers){lobbyEndsAt=0;return}if(!lobbyEndsAt){lobbyEndsAt=now()+CFG.lobbySec*1e3;for(const e of waiting())sound(e,"refereeWhistle",.4,1);return}
-const t=Math.ceil((lobbyEndsAt-now())/1e3);if(t<=0)startMatch(decideMode());else if(t<=5)for(const e of waiting())sound(e,"beep",.4,1)}function keepInLobby(e){if(e.hold||!mapReady||!e.ready)return
+if(!inArena(e.pos,-1))teleport(e,ap(...pick(stage.spawns)))}const o=M.mode==="hot_potato"&&!M.solo?M.roundEndsAt:M.endsAt;const n=Math.ceil((o-e)/1e3);if(n<=5&&n>0)soundMatch("uiClick",.4,n<=3?1.2:1)
+;if(n<=30&&!M.warned&&M.mode!=="hot_potato"){M.warned=true;for(const e of joined())big(e,"残り30秒!",COL.red,40)}}for(const e of withRole("spec"))if(!inArena(e.pos,-1))teleport(e,ap(...stage.watch))}
+function matchTick(){const e=now();if(M.phase==="intro"&&e>=M.playAt)beginPlay();if(M.phase==="play"){touchNear();if(!M||M.phase!=="play")return;for(const e of players()){tickKit(e)
+;if(!M||M.phase!=="play")return}if(tickN%4===0)updateArrows();const t=MODES[M.mode];if(t.everyTick&&!M.solo)t.everyTick();else if(e>=M.endsAt){if(M.solo)endMatch([],"",COL.white);else t.timeUp()}
+}else if(M.phase==="result"&&e>=M.resultUntil)closeMatch()}function lockItems(e,t){for(const o of["canChange","inventoryItemsMoveable","useFullInventory","canCraft","canPickUpItems"])opt(e,o,!t)}
+const LOBBY_ITEMS=[{item:"Gold Coin",name:"Kitショップ",does:"開く",page:"kit"},{item:"Diamond",name:"モード投票",does:"開く",page:"mode"},{item:"Gold Key",name:"ステージ投票",does:"開く",page:"stage"},{item:"Star Alloy",
+name:"称号",does:"開く",page:"title"},{item:"Iron Sword",name:"練習部屋",does:"入る",run:e=>enterPractice(e)}]
+;const isBuilder=e=>!e.inMatch&&!e.practice&&isAdmin(e)&&call("getClientOption",e.id,"creative")===true;function enterLobby(e){quitPractice(e);Object.assign(e,freshMatchState(e.kit));e.hold=null
+;e.role="lobby";e.ready=!!mapReady;call("clearDirectionArrow",e.id,null);opt(e,"canFly",false);opt(e,"fallDamage",false);opt(e,"airJumpCount",0);opt(e,"customButtons",[]);opt(e,"crosshairText","")
+;opt(e,"movementBasedFovScale",1);applyLook(e);syncMove(e);refreshKitShop(e);refreshVoteShop(e);refreshTitleShop(e);refreshPracticeShop(e);e.hudDirty=true;if(!mapReady)return
+;lockItems(e,!isBuilder(e));opt(e,"showKillfeed",false);opt(e,"visionMinLightColour","#8c8c8c");call("clearInventory",e.id);LOBBY_ITEMS.forEach((t,o)=>call("setItemSlot",e.id,o,t.item,null,{
+customDisplayName:t.name,customDescription:"右クリックで"+t.does}));call("setSelectedInventorySlotI",e.id,0);call("setHealth",e.id,100);const t=all().indexOf(e)
+;holdAt(e,lp(LOBBY_SPAWN[0]-2+t%5,LOBBY_SPAWN[1],LOBBY_SPAWN[2]),true);call("setCameraDirection",e.id,[0,0,-1])}function lobbySecond(){if(build||!mapReady){lobbyEndsAt=0;return}
+const e=waiting().length;if(e<CFG.minPlayers){lobbyEndsAt=0;return}if(!lobbyEndsAt){lobbyEndsAt=now()+CFG.lobbySec*1e3;for(const e of waiting())sound(e,"drumSwish1",.4,1);return}
+const t=Math.ceil((lobbyEndsAt-now())/1e3);if(t<=0)startMatch(decideMode());else if(t<=5)for(const e of waiting())sound(e,"uiClick",.3,1)}function keepInLobby(e){if(e.hold||!mapReady||!e.ready)return
 ;if(e.practice){if(!inArena(e.pos,-1,ROOM))holdAt(e,at(ROOM.at,...ROOM.spawn),true);return}const t=isBuilder(e);lockItems(e,!t);if(t)return;const o=lp(-1.5,-2,-1.5)
 ;const n=lp(LOBBY+1.5,LOBBY_H+1,LOBBY+1.5);for(let t=0;t<3;t++)if(e.pos[t]<o[t]||e.pos[t]>n[t])return holdAt(e,lp(...LOBBY_SPAWN),true)}const ROOM={at:CFG.practice,size:24,
 height:Math.max(14,CFG.ceiling.practice),spawn:[12,0,20.5]};const DUMMY_SPOTS=[{name:"練習人形 A",p:[10,0,11.5]},{name:"練習人形 B",p:[14,0,11.5]},{name:"動く人形",p:[12,0,7.5],walk:3.5}]
@@ -406,43 +406,38 @@ const n=o?"鈍足 "+((e.slowUntil-t)/1e3).toFixed(1)+"秒":"近づくとタッ�
 subtitle:[txt(n,o?COL.gold:COL.gray)]},true)}}function tickPractice(){const e=trainees();if(!e.length){if(dummies.length)clearDummies();return}if(!dummies.length){const e=at(ROOM.at,...ROOM.spawn)
 ;if(tickN%20!==0||!call("isBlockInLoadedChunk",fl(e[0]),e[1],fl(e[2])))return;makeDummies()}for(const e of dummies)guard("dummy",()=>tickDummy(e));for(const t of e){if(t.hold)continue
 ;guard("practice",()=>tickKit(t));for(const e of dummies){if(now()-e.touchedAt<1500||!closeEnough(t,e))continue;e.touchedAt=now();hitFx(e.pos,"redFirecrackerSmall","exp_levelup",.6,1.2)
-;big(t,"タッチ!",COL.red,36);refund(t)}}}function draft(e,t){const o=e-1;const n=[];const i=e=>[o-e[3],e[1],o-e[5],o-e[0],e[4],o-e[2],e[6]];const r=e=>[o-e[3],e[1],e[2],o-e[0],e[4],e[5],e[6]]
-;const s=e=>[e[0],e[1],o-e[5],e[3],e[4],o-e[2],e[6]];const l=(...e)=>n.push(e);const a=(...e)=>n.push(e,i(e));const c=(...e)=>n.push(e,r(e),s(e),i(e));const u=(e,t,o,n,i,r,s,l)=>{e(t,r,o,n,r,i,l)
-;e(t+1,r,o+1,n-1,r,i-1,s)};l(-1,-1,-1,e,t,e,"Light Blue Glass");l(-1,-1,-1,e,4,e,"Gray Concrete");l(0,0,0,o,t-1,o,"Air");return{ops:n,rot:i,mirX:r,mirZ:s,add:l,both:a,four:c,deck:u}}
-function frame(e,t,o,n){for(const i of n){for(const n of[-1,t]){e(i,5,n,i,o,n,"White Concrete");e(n,5,i,n,o,i,"White Concrete")}e(i,o,-1,i,o,t,"White Concrete")}}function towerPlan(){
-const e=STAGES.tower.size;const{ops:t,rot:o,mirX:n,mirZ:i,add:r,both:s,four:l,deck:a}=draft(e,STAGES.tower.height);r(0,-1,0,e-1,-1,e-1,"Cyan Neon");r(1,-1,1,e-2,-1,e-2,"Light Gray Concrete")
-;for(let t=4;t<e-4;t+=8){r(t,-1,1,t,-1,e-2,"White Concrete");r(1,-1,t,e-2,-1,t,"White Concrete")}r(11,-1,11,28,-1,28,"White Concrete");r(12,-1,12,27,-1,27,"Gray Concrete")
-;frame(r,e,STAGES.tower.height,[-1,7,15,24,32,e]);a(r,13,13,26,26,4,"Cyan Concrete","Cyan Neon");a(r,15,15,24,24,9,"Yellow Concrete","Yellow Neon");a(r,17,17,22,22,14,"Red Concrete","Red Neon")
-;l(13,0,13,13,3,13,"White Concrete");l(15,5,15,15,8,15,"White Concrete");l(17,10,17,17,13,17,"White Concrete");s(24,4,19,25,4,20,"Air");s(19,9,22,20,9,23,"Air");r(18,0,18,21,13,21,"White Concrete")
-;for(const e of[2,7,12])r(18,e,18,21,e,21,"Light Blue Neon");for(let e=0;e<5;e++){s(11,Math.max(0,e-1),14+e*2,12,e,15+e*2,"Light Gray Concrete")
-;s(15+e*2,Math.max(5,4+e),13,16+e*2,5+e,14,"Light Gray Concrete")}for(const[e,t,o]of[[15,16,10],[17,18,11],[19,19,12],[20,20,13],[21,22,14]]){s(15,Math.max(10,o-1),e,16,o,t,"Light Gray Concrete")}
-l(8,0,8,10,17,10,"White Concrete");a(l,7,7,11,11,8,"White Concrete","Purple Neon");l(8,13,8,10,13,10,"Purple Neon");l(8,17,8,10,17,10,"Purple Neon");l(9,17,9,9,17,9,"White Concrete")
-;l(14,15,14,15,15,15,"White Neon");l(11,16,11,12,16,12,"White Neon");const c=[["Red",e=>e],["Blue",n],["Lime",i],["Orange",o]];for(const[e,o]of c){const n=(...e)=>t.push(o(e))
-;a(n,0,0,5,5,5,e+" Concrete",e+" Neon");n(5,0,5,5,4,5,e+" Concrete");for(let t=0;t<5;t++)n(6,Math.max(0,t-1),12-t*2,7,t,13-t*2,e+" Concrete")
-;for(let t=0;t<4;t++)n(0,5+t,6+t*2,1,6+t,7+t*2,e+" Concrete")}s(6,5,0,33,5,2,"Light Gray Concrete");s(6,5,2,33,5,2,"Magenta Neon");for(const e of[12,20,27])s(e,0,2,e,4,2,"White Concrete")
-;s(0,10,14,2,10,25,"Light Gray Concrete");s(2,10,14,2,10,25,"Magenta Neon");s(3,9,19,14,9,20,"Glass");s(13,4,3,14,4,12,"Glass");s(17,0,5,17,7,9,"Gray Concrete");s(22,0,5,22,7,9,"Gray Concrete")
-;s(17,7,5,17,7,9,"Lime Neon");s(22,7,5,22,7,9,"Lime Neon");s(7,0,16,7,0,18,"Gray Concrete");s(4,0,19,5,1,20,"Orange Concrete");s(8,0,22,9,0,23,"Orange Concrete");s(24,0,9,25,1,10,"Yellow Concrete")
-;s(15,0,24,16,0,24,"Gray Concrete");l(12,0,6,12,0,6,"Strong Jump Pad");return t}function boxPlan(){const e=STAGES.box.size;const{ops:t,add:o,both:n,four:i,deck:r}=draft(e,STAGES.box.height)
-;o(0,-1,0,e-1,-1,e-1,"Orange Neon");o(1,-1,1,e-2,-1,e-2,"Light Gray Concrete");o(11,-1,1,12,-1,e-2,"White Concrete");o(1,-1,11,e-2,-1,12,"White Concrete");frame(o,e,STAGES.box.height,[-1,7,16,e])
-;r(o,8,8,15,15,4,"Orange Concrete","Orange Neon");o(11,4,11,12,4,12,"Air");i(8,0,8,8,3,8,"White Concrete");r(o,10,10,13,13,9,"Red Concrete","Red Neon");i(10,5,10,10,8,10,"White Concrete")
+;big(t,"タッチ!",COL.red,36);refund(t)}}}function draft(e,t){const o=e-1;const n=[];const i=e=>[o-e[3],e[1],o-e[5],o-e[0],e[4],o-e[2],e[6]];const r=(...e)=>n.push(e);const s=(...e)=>n.push(e,i(e))
+;const l=(e,t,o,n,i,r,s,l)=>{e(t,r,o,n,r,i,l);e(t+1,r,o+1,n-1,r,i-1,s)};r(-1,-1,-1,e,t,e,"Light Blue Glass");r(-1,-1,-1,e,4,e,"Gray Concrete");r(0,0,0,o,t-1,o,"Air");return{ops:n,rot:i,add:r,both:s,
+deck:l}}function frame(e,t,o,n){for(const i of n){for(const n of[-1,t]){e(i,5,n,i,o,n,"White Concrete");e(n,5,i,n,o,i,"White Concrete")}e(i,o,-1,i,o,t,"White Concrete")}}function towerPlan(){
+const e=STAGES.tower.size;const{ops:t,rot:o,add:n,both:i,deck:r}=draft(e,STAGES.tower.height);n(0,-1,0,e-1,-1,e-1,"Cyan Neon");n(1,-1,1,e-2,-1,e-2,"Light Gray Concrete");for(let t=4;t<e-4;t+=8){
+n(t,-1,1,t,-1,e-2,"White Concrete");n(1,-1,t,e-2,-1,t,"White Concrete")}n(11,-1,11,28,-1,28,"White Concrete");n(12,-1,12,27,-1,27,"Gray Concrete");frame(n,e,STAGES.tower.height,[-1,7,15,24,32,e])
+;r(n,13,13,26,26,4,"Cyan Concrete","Cyan Neon");r(n,15,15,24,24,9,"Yellow Concrete","Yellow Neon");r(n,17,17,22,22,14,"Red Concrete","Red Neon");i(24,4,19,25,4,20,"Air");i(19,9,22,20,9,23,"Air")
+;n(18,0,18,21,13,21,"White Concrete");for(const e of[2,7,12])n(18,e,18,21,e,21,"Light Blue Neon");for(let e=0;e<5;e++){i(11,Math.max(0,e-1),14+e*2,12,e,15+e*2,"Light Gray Concrete")
+;i(15+e*2,Math.max(5,4+e),13,16+e*2,5+e,14,"Light Gray Concrete")}for(const[e,t,o]of[[15,16,10],[17,18,11],[19,19,12],[20,20,13],[21,22,14]]){i(15,Math.max(10,o-1),e,16,o,t,"Light Gray Concrete")}
+i(8,0,8,10,17,10,"White Concrete");r(i,7,7,11,11,8,"White Concrete","Purple Neon");i(8,13,8,10,13,10,"Purple Neon");i(8,17,8,10,17,10,"Purple Neon");i(9,17,9,9,17,9,"White Concrete")
+;i(14,15,14,15,15,15,"White Neon");i(11,16,11,12,16,12,"White Neon");const s=[["Red",e=>e],["Orange",o]];for(const[e,o]of s){const n=(...e)=>t.push(o(e));r(n,0,0,5,5,5,e+" Concrete",e+" Neon")
+;n(5,0,5,5,4,5,e+" Concrete");for(let t=0;t<5;t++)n(6,Math.max(0,t-1),12-t*2,7,t,13-t*2,e+" Concrete");for(let t=0;t<4;t++)n(0,5+t,6+t*2,1,6+t,7+t*2,e+" Concrete")}
+i(6,5,0,33,5,2,"Light Gray Concrete");i(6,5,2,33,5,2,"Magenta Neon");i(0,10,14,2,10,25,"Light Gray Concrete");i(2,10,14,2,10,25,"Magenta Neon");i(3,9,19,14,9,20,"Glass");for(const e of[17,22]){
+n(e,0,5,e,7,9,"Gray Concrete");n(e,7,5,e,7,9,"Lime Neon")}i(12,0,6,12,0,6,"Strong Jump Pad");return t}function boxPlan(){const e=STAGES.box.size
+;const{ops:t,add:o,both:n,deck:i}=draft(e,STAGES.box.height);o(0,-1,0,e-1,-1,e-1,"Orange Neon");o(1,-1,1,e-2,-1,e-2,"Light Gray Concrete");o(11,-1,1,12,-1,e-2,"White Concrete")
+;o(1,-1,11,e-2,-1,12,"White Concrete");frame(o,e,STAGES.box.height,[-1,7,16,e]);i(o,8,8,15,15,4,"Orange Concrete","Orange Neon");o(11,4,11,12,4,12,"Air");i(o,10,10,13,13,9,"Red Concrete","Red Neon")
 ;for(let e=0;e<4;e++)n(6,Math.max(0,e-1),8+e,7,e,8+e,"Light Gray Concrete");n(9,5,7,10,5,7,"Light Gray Concrete");n(9,5,6,10,6,6,"Light Gray Concrete");n(9,6,4,10,7,5,"Light Gray Concrete")
 ;n(9,8,3,10,8,3,"Light Gray Concrete");n(0,8,0,23,8,2,"Cyan Concrete");n(0,8,2,23,8,2,"Cyan Neon");n(12,8,4,12,8,7,"White Neon");n(0,6,9,2,6,14,"Magenta Neon");n(0,6,10,1,6,13,"Light Gray Concrete")
-;n(3,5,13,7,5,14,"Glass");i(4,0,4,5,9,5,"White Concrete");i(4,4,4,5,4,5,"Purple Neon");i(4,9,4,5,9,5,"Purple Neon");n(9,0,5,14,1,5,"Gray Concrete");n(2,0,9,2,0,12,"Gray Concrete")
-;n(11,0,3,11,0,3,"Strong Jump Pad");return t}function shaftPlan(){const e=STAGES.shaft.size;const{ops:t,add:o,both:n,four:i,deck:r}=draft(e,STAGES.shaft.height);o(0,-1,0,e-1,-1,e-1,"Purple Neon")
-;o(1,-1,1,e-2,-1,e-2,"Light Gray Concrete");o(6,-1,6,13,-1,13,"White Concrete");frame(o,e,STAGES.shaft.height,[-1,6,13,e]);o(8,0,8,11,21,11,"White Concrete")
-;for(const e of[3,9,14,19])o(8,e,8,11,e,11,"Purple Neon");for(const[e,t]of[[6,"Cyan"],[11,"Yellow"],[16,"Orange"]]){r(o,6,6,13,13,e,t+" Concrete",t+" Neon");o(8,e,8,11,e,11,"White Concrete")
-;i(6,e,6,7,e,7,"Air")}r(o,6,6,13,13,22,"Red Concrete","Red Neon");n(0,0,6,1,0,6,"Light Gray Concrete");n(0,0,5,1,1,5,"Light Gray Concrete");n(0,0,4,1,2,4,"Light Gray Concrete")
-;for(const[e,t]of[[3,"Cyan"],[13,"Orange"]]){n(0,e,0,3,e,3,t+" Neon");n(0,e,0,2,e,2,t+" Concrete");n(16,e+5,0,19,e+5,3,"Yellow Neon");n(17,e+5,0,19,e+5,2,"Yellow Concrete")
-;for(let t=0;t<4;t++)n(4+t*3,e+1+t,0,6+t*3,e+1+t,1,"Light Gray Concrete")}for(let e=0;e<4;e++)n(18,9+e,4+e*3,19,9+e,6+e*3,"Light Gray Concrete");n(18,19,4,19,19,5,"Light Gray Concrete")
-;n(18,20,6,19,20,7,"Light Gray Concrete");n(18,21,8,19,21,10,"Light Gray Concrete");n(14,21,9,17,21,10,"Glass");n(10,6,2,11,6,5,"Glass");n(14,11,10,17,11,11,"Glass");n(10,16,2,11,16,5,"Glass")
-;n(13,0,7,14,1,8,"Gray Concrete");i(5,0,5,5,0,5,"Strong Jump Pad");return t}function practicePlan(){const{ops:e,add:t,deck:o}=draft(ROOM.size,ROOM.height);const n=ROOM.size
-;t(0,-1,0,n-1,-1,n-1,"Lime Neon");t(1,-1,1,n-2,-1,n-2,"Light Gray Concrete");frame(t,n,ROOM.height,[-1,7,16,n]);t(9,-1,19,14,-1,21,"Lime Concrete");t(7,-1,5,16,-1,14,"Lime Neon")
-;t(8,-1,6,15,-1,13,"Gray Concrete");t(1,0,8,1,8,13,"Purple Concrete");t(6,0,8,6,8,13,"Purple Concrete");t(1,8,8,1,8,13,"Purple Neon");t(6,8,8,6,8,13,"Purple Neon")
-;o(t,1,14,6,17,8,"Purple Concrete","Purple Neon");o(t,19,3,22,6,4,"Red Concrete","Red Neon");o(t,19,9,22,12,7,"Red Concrete","Red Neon");o(t,19,15,22,18,10,"Red Concrete","Red Neon")
-;t(1,0,3,2,0,4,"Yellow Concrete");t(1,0,1,2,1,2,"Yellow Concrete");t(5,2,1,6,2,2,"Yellow Neon");t(9,3,1,10,3,2,"Yellow Neon");t(13,4,1,14,4,2,"Yellow Neon");t(17,4,1,18,4,2,"Yellow Neon")
-;t(17,0,20,17,0,20,"Strong Jump Pad");return e}const SPAWN_BLOCK="Orange Neon";function lobbyPlan(){const e=[];const t=(...t)=>e.push(t);const o=LOBBY;t(-1,-1,-1,o,LOBBY_H,o,"Glass")
-;t(-1,-1,-1,o,0,o,"White Concrete");t(0,0,0,o-1,LOBBY_H-1,o-1,"Air");for(const e of[-1,o])for(const n of[-1,o])t(e,0,n,e,LOBBY_H,n,"White Concrete");for(const e of[7,14]){
-t(e,LOBBY_H,-1,e,LOBBY_H,o,"White Concrete");t(-1,LOBBY_H,e,o,LOBBY_H,e,"White Concrete")}for(const e of[0,o-1])for(const n of[0,o-1]){t(e,0,n,e,LOBBY_H-1,n,"White Concrete")
+;n(3,5,13,7,5,14,"Glass");n(4,0,4,5,9,5,"White Concrete");n(4,4,4,5,4,5,"Purple Neon");n(4,9,4,5,9,5,"Purple Neon");n(11,0,3,11,0,3,"Strong Jump Pad");return t}function shaftPlan(){
+const e=STAGES.shaft.size;const{ops:t,add:o,both:n,deck:i}=draft(e,STAGES.shaft.height);o(0,-1,0,e-1,-1,e-1,"Purple Neon");o(1,-1,1,e-2,-1,e-2,"Light Gray Concrete")
+;o(6,-1,6,13,-1,13,"White Concrete");frame(o,e,STAGES.shaft.height,[-1,6,13,e]);o(8,0,8,11,21,11,"White Concrete");for(const e of[3,9,14,19])o(8,e,8,11,e,11,"Purple Neon")
+;for(const[e,t]of[[6,"Cyan"],[11,"Yellow"]]){i(o,6,6,13,13,e,t+" Concrete",t+" Neon");o(8,e,8,11,e,11,"White Concrete");for(const t of[6,12])for(const n of[6,12])o(t,e,n,t+1,e,n+1,"Air")}
+i(o,6,6,13,13,22,"Red Concrete","Red Neon");n(0,0,6,1,0,6,"Light Gray Concrete");n(0,0,5,1,1,5,"Light Gray Concrete");n(0,0,4,1,2,4,"Light Gray Concrete");for(const[e,t]of[[3,"Cyan"],[13,"Orange"]]){
+n(0,e,0,3,e,3,t+" Neon");n(0,e,0,2,e,2,t+" Concrete");n(16,e+5,0,19,e+5,3,"Yellow Neon");n(17,e+5,0,19,e+5,2,"Yellow Concrete");for(let t=0;t<4;t++)n(4+t*3,e+1+t,0,6+t*3,e+1+t,1,"Light Gray Concrete")
+}for(let e=0;e<4;e++)n(18,9+e,4+e*3,19,9+e,6+e*3,"Light Gray Concrete");n(18,19,4,19,19,5,"Light Gray Concrete");n(18,20,6,19,20,7,"Light Gray Concrete");n(18,21,8,19,21,10,"Light Gray Concrete")
+;n(14,21,9,17,21,10,"Glass");n(10,6,2,11,6,5,"Glass");n(14,11,10,17,11,11,"Glass");n(5,0,5,5,0,5,"Strong Jump Pad");return t}function practicePlan(){
+const{ops:e,add:t,deck:o}=draft(ROOM.size,ROOM.height);const n=ROOM.size;t(0,-1,0,n-1,-1,n-1,"Lime Neon");t(1,-1,1,n-2,-1,n-2,"Light Gray Concrete");frame(t,n,ROOM.height,[-1,7,16,n])
+;t(9,-1,19,14,-1,21,"Lime Concrete");t(7,-1,5,16,-1,14,"Lime Neon");t(8,-1,6,15,-1,13,"Gray Concrete");t(1,0,8,1,8,13,"Purple Concrete");t(6,0,8,6,8,13,"Purple Concrete");t(1,8,8,1,8,13,"Purple Neon")
+;t(6,8,8,6,8,13,"Purple Neon");o(t,1,14,6,17,8,"Purple Concrete","Purple Neon");o(t,19,3,22,6,4,"Red Concrete","Red Neon");o(t,19,9,22,12,7,"Red Concrete","Red Neon")
+;o(t,19,15,22,18,10,"Red Concrete","Red Neon");t(1,0,3,2,0,4,"Yellow Concrete");t(1,0,1,2,1,2,"Yellow Concrete");t(5,2,1,6,2,2,"Yellow Neon");t(9,3,1,10,3,2,"Yellow Neon")
+;t(13,4,1,14,4,2,"Yellow Neon");t(17,4,1,18,4,2,"Yellow Neon");t(17,0,20,17,0,20,"Strong Jump Pad");return e}const SPAWN_BLOCK="White Neon";function lobbyPlan(){const e=[];const t=(...t)=>e.push(t)
+;const o=LOBBY;t(-1,-1,-1,o,LOBBY_H,o,"Glass");t(-1,-1,-1,o,0,o,"White Concrete");t(0,0,0,o-1,LOBBY_H-1,o-1,"Air");for(const e of[-1,o])for(const n of[-1,o])t(e,0,n,e,LOBBY_H,n,"White Concrete")
+;for(const e of[7,14]){t(e,LOBBY_H,-1,e,LOBBY_H,o,"White Concrete");t(-1,LOBBY_H,e,o,LOBBY_H,e,"White Concrete")}for(const e of[0,o-1])for(const n of[0,o-1]){t(e,0,n,e,LOBBY_H-1,n,"White Concrete")
 ;t(e,3,n,e,3,n,"Cyan Neon")}t(0,-1,0,o-1,-1,o-1,"Cyan Neon");t(1,-1,1,o-2,-1,o-2,"White Concrete");t(3,-1,10,18,-1,11,"Gray Concrete");t(6,-1,5,15,-1,14,"Gray Concrete")
 ;t(7,-1,6,14,-1,13,"Cyan Concrete");t(8,-1,15,13,-1,17,SPAWN_BLOCK);t(9,0,9,12,0,12,"Yellow Neon");t(10,0,10,11,0,11,"Yellow Concrete");for(const[e,n]of[[1,"Light Blue"],[17,"Lime"]]){
 t(e,0,9,e+3,0,12,n+" Neon");t(e+1,0,10,e+2,0,11,n+" Concrete");const i=e<10?0:o-1;t(i,0,8,i,4,13,n+" Concrete");t(i,1,9,i,3,12,n+" Neon")}t(4,0,0,5,0,1,"Lime Concrete")

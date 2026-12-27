@@ -63,7 +63,7 @@ const CFG = {
 // ロビーの内部はこの大きさに合わせて設計してある (変更不可)
 const LOBBY = 22
 const LOBBY_H = Math.max(8, CFG.ceiling.lobby)
-const MAP_VERSION = 5
+const MAP_VERSION = 6
 
 const COL = {
   white: "#ffffff", gray: "#aab4c2", gold: "#ffd34d", red: "#ff4d4d", orange: "#ff9a3d",
@@ -287,7 +287,7 @@ const STAGES = {
     at: {}, size: 40, height: Math.max(22, CFG.ceiling.tower), plan: towerPlan, players: [5, 99], watch: [19.5, 17, 19.5],
     lead: [[19.5, 15, 18.5], [20.5, 15, 21.5], [18.5, 15, 21.5], [21.5, 15, 18.5]],
     spawns: [
-      [2.5, 6, 2.5], [37.5, 6, 37.5], [37.5, 6, 2.5], [2.5, 6, 37.5], [20, 6, 1.5], [20, 6, 38.5], [1.5, 11, 20], [38.5, 11, 20],
+      [2.5, 6, 2.5], [37.5, 6, 37.5], [36.5, 0, 3.5], [3.5, 0, 36.5], [20, 6, 1.5], [20, 6, 38.5], [1.5, 11, 20], [38.5, 11, 20],
       [3.5, 0, 14.5], [36.5, 0, 25.5], [25.5, 0, 4.5], [14.5, 0, 35.5], [3.5, 0, 25.5], [36.5, 0, 14.5], [15.5, 0, 6.5], [24.5, 0, 33.5],
     ],
   },
@@ -1756,7 +1756,7 @@ function startMatch(key, stageKey) {
   for (let i = 3; i >= 1; i--) {
     later((CFG.introSec - i) * 1000, () => {
       if (M.phase !== "intro") return
-      for (const s of joined()) { big(s, String(i), COL.white, 64, 800); sound(s, "game_start_countdown_0" + (4 - i), 0.8, 1) }
+      for (const s of joined()) { big(s, String(i), COL.white, 64, 800); sound(s, "game_start_countdown_0" + (4 - i), 0.5, 1) }
     }, true)
   }
   return true
@@ -1808,7 +1808,7 @@ function beginPlay() {
     release(s)
     s.hudDirty = true
     big(s, "START!", COL.gold, 64, 1000)
-    sound(s, "game_start_countdown_final", 0.9, 1)
+    sound(s, "game_start_countdown_final", 0.6, 1)
     const r = ROLES[s.role]
     laterFor(s, 700, () => small(s, r.goal || "能力を試そう", r.color))
     const kit = KITS[s.mKit]
@@ -1957,7 +1957,7 @@ function matchSecond() {
     }
     const end = M.mode === "hot_potato" && !M.solo ? M.roundEndsAt : M.endsAt
     const left = Math.ceil((end - t) / 1000)
-    if (left <= (M.mode === "hot_potato" ? 5 : 10) && left > 0) soundMatch("beep", 0.5, left <= 3 ? 1.5 : 1)
+    if (left <= 5 && left > 0) soundMatch("uiClick", 0.4, left <= 3 ? 1.2 : 1)
     if (left <= 30 && !M.warned && M.mode !== "hot_potato") {
       M.warned = true
       for (const s of joined()) big(s, "残り30秒!", COL.red, 40)
@@ -2037,12 +2037,12 @@ function lobbySecond() {
   if (n < CFG.minPlayers) { lobbyEndsAt = 0; return }
   if (!lobbyEndsAt) {
     lobbyEndsAt = now() + CFG.lobbySec * 1000
-    for (const s of waiting()) sound(s, "refereeWhistle", 0.4, 1)
+    for (const s of waiting()) sound(s, "drumSwish1", 0.4, 1)
     return
   }
   const left = Math.ceil((lobbyEndsAt - now()) / 1000)
   if (left <= 0) startMatch(decideMode())
-  else if (left <= 5) for (const s of waiting()) sound(s, "beep", 0.4, 1)
+  else if (left <= 5) for (const s of waiting()) sound(s, "uiClick", 0.3, 1)
 }
 function keepInLobby(s) {
   if (s.hold || !mapReady || !s.ready) return
@@ -2187,18 +2187,15 @@ function draft(size, height) {
   const n = size - 1
   const ops = []
   const rot = (o) => [n - o[3], o[1], n - o[5], n - o[0], o[4], n - o[2], o[6]]
-  const mirX = (o) => [n - o[3], o[1], o[2], n - o[0], o[4], o[5], o[6]]
-  const mirZ = (o) => [o[0], o[1], n - o[5], o[3], o[4], n - o[2], o[6]]
   const add = (...o) => ops.push(o)
   const both = (...o) => ops.push(o, rot(o))                                    // 180 度対称
-  const four = (...o) => ops.push(o, mirX(o), mirZ(o), rot(o))                  // 4 すみ対称
   // 光る縁取り付きの床
   const deck = (put, x1, z1, x2, z2, y, fill, edge) => { put(x1, y, z1, x2, y, z2, edge); put(x1 + 1, y, z1 + 1, x2 - 1, y, z2 - 1, fill) }
   // 箱: 床・壁・ガラス・天井
   add(-1, -1, -1, size, height, size, "Light Blue Glass")
   add(-1, -1, -1, size, 4, size, "Gray Concrete")
   add(0, 0, 0, n, height - 1, n, "Air")
-  return { ops, rot, mirX, mirZ, add, both, four, deck }
+  return { ops, rot, add, both, deck }
 }
 // 壁の柱と天井の梁
 function frame(add, size, height, list) {
@@ -2211,7 +2208,7 @@ function frame(add, size, height, list) {
 // --- ネオンタワー ---
 function towerPlan() {
   const S = STAGES.tower.size
-  const { ops, rot, mirX, mirZ, add, both, four, deck } = draft(S, STAGES.tower.height)
+  const { ops, rot, add, both, deck } = draft(S, STAGES.tower.height)
   add(0, -1, 0, S - 1, -1, S - 1, "Cyan Neon")
   add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
   for (let i = 4; i < S - 4; i += 8) { add(i, -1, 1, i, -1, S - 2, "White Concrete"); add(1, -1, i, S - 2, -1, i, "White Concrete") }
@@ -2223,9 +2220,6 @@ function towerPlan() {
   deck(add, 13, 13, 26, 26, 4, "Cyan Concrete", "Cyan Neon")
   deck(add, 15, 15, 24, 24, 9, "Yellow Concrete", "Yellow Neon")
   deck(add, 17, 17, 22, 22, 14, "Red Concrete", "Red Neon")
-  four(13, 0, 13, 13, 3, 13, "White Concrete")
-  four(15, 5, 15, 15, 8, 15, "White Concrete")
-  four(17, 10, 17, 17, 13, 17, "White Concrete")
   both(24, 4, 19, 25, 4, 20, "Air")      // 1 階の抜け穴
   both(19, 9, 22, 20, 9, 23, "Air")      // 2 階の抜け穴
   add(18, 0, 18, 21, 13, 21, "White Concrete")
@@ -2240,18 +2234,18 @@ function towerPlan() {
     both(15, Math.max(10, y - 1), z1, 16, y, z2, "Light Gray Concrete")                           // 2 階 → 3 階
   }
 
-  // 太い柱 4 本 (途中に足場の輪)
-  four(8, 0, 8, 10, 17, 10, "White Concrete")
-  deck(four, 7, 7, 11, 11, 8, "White Concrete", "Purple Neon")
-  four(8, 13, 8, 10, 13, 10, "Purple Neon")
-  four(8, 17, 8, 10, 17, 10, "Purple Neon")
-  four(9, 17, 9, 9, 17, 9, "White Concrete")
+  // 太い柱 2 本 (途中に足場の輪)
+  both(8, 0, 8, 10, 17, 10, "White Concrete")
+  deck(both, 7, 7, 11, 11, 8, "White Concrete", "Purple Neon")
+  both(8, 13, 8, 10, 13, 10, "Purple Neon")
+  both(8, 17, 8, 10, 17, 10, "Purple Neon")
+  both(9, 17, 9, 9, 17, 9, "White Concrete")
   // 3 階から柱の上への飛び石
-  four(14, 15, 14, 15, 15, 15, "White Neon")
-  four(11, 16, 11, 12, 16, 12, "White Neon")
+  both(14, 15, 14, 15, 15, 15, "White Neon")
+  both(11, 16, 11, 12, 16, 12, "White Neon")
 
-  // 四すみの台 (高さ 5) と階段。色で方角が分かる
-  const corner = [["Red", (o) => o], ["Blue", mirX], ["Lime", mirZ], ["Orange", rot]]
+  // 向かい合う 2 すみの台 (高さ 5) と階段。色で方角が分かる
+  const corner = [["Red", (o) => o], ["Orange", rot]]
   for (const [c, f] of corner) {
     const put = (...o) => ops.push(f(o))
     deck(put, 0, 0, 5, 5, 5, c + " Concrete", c + " Neon")
@@ -2262,31 +2256,24 @@ function towerPlan() {
   // 南北の壁のバルコニー (高さ 5) と東西の壁のバルコニー (高さ 10)
   both(6, 5, 0, 33, 5, 2, "Light Gray Concrete")
   both(6, 5, 2, 33, 5, 2, "Magenta Neon")
-  for (const x of [12, 20, 27]) both(x, 0, 2, x, 4, 2, "White Concrete")
   both(0, 10, 14, 2, 10, 25, "Light Gray Concrete")
   both(2, 10, 14, 2, 10, 25, "Magenta Neon")
   // 連絡橋
   both(3, 9, 19, 14, 9, 20, "Glass")
-  both(13, 4, 3, 14, 4, 12, "Glass")
 
-  // 地上: 壁キック用の 2 枚壁、段差、ジャンプ台
-  both(17, 0, 5, 17, 7, 9, "Gray Concrete")
-  both(22, 0, 5, 22, 7, 9, "Gray Concrete")
-  both(17, 7, 5, 17, 7, 9, "Lime Neon")
-  both(22, 7, 5, 22, 7, 9, "Lime Neon")
-  both(7, 0, 16, 7, 0, 18, "Gray Concrete")
-  both(4, 0, 19, 5, 1, 20, "Orange Concrete")
-  both(8, 0, 22, 9, 0, 23, "Orange Concrete")
-  both(24, 0, 9, 25, 1, 10, "Yellow Concrete")
-  both(15, 0, 24, 16, 0, 24, "Gray Concrete")
-  four(12, 0, 6, 12, 0, 6, "Strong Jump Pad")
+  // 地上: 壁キック用の 2 枚壁を 1 組と、ジャンプ台
+  for (const x of [17, 22]) {
+    add(x, 0, 5, x, 7, 9, "Gray Concrete")
+    add(x, 7, 5, x, 7, 9, "Lime Neon")
+  }
+  both(12, 0, 6, 12, 0, 6, "Strong Jump Pad")
   return ops
 }
 
 // --- クロスボックス (せまい箱。中央の台・四方の足場・上の通路が近い) ---
 function boxPlan() {
   const S = STAGES.box.size
-  const { ops, add, both, four, deck } = draft(S, STAGES.box.height)
+  const { ops, add, both, deck } = draft(S, STAGES.box.height)
   add(0, -1, 0, S - 1, -1, S - 1, "Orange Neon")
   add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
   add(11, -1, 1, 12, -1, S - 2, "White Concrete")
@@ -2296,9 +2283,7 @@ function boxPlan() {
   // 中央の台 (高さ 4)。真ん中に抜け穴、上に小さな展望台 (高さ 9)
   deck(add, 8, 8, 15, 15, 4, "Orange Concrete", "Orange Neon")
   add(11, 4, 11, 12, 4, 12, "Air")
-  four(8, 0, 8, 8, 3, 8, "White Concrete")
   deck(add, 10, 10, 13, 13, 9, "Red Concrete", "Red Neon")
-  four(10, 5, 10, 10, 8, 10, "White Concrete")
   // 地上 → 中央の台
   for (let i = 0; i < 4; i++) both(6, Math.max(0, i - 1), 8 + i, 7, i, 8 + i, "Light Gray Concrete")
   // 中央の台 → 上の通路 (高さ 8)
@@ -2313,13 +2298,11 @@ function boxPlan() {
   both(0, 6, 9, 2, 6, 14, "Magenta Neon")
   both(0, 6, 10, 1, 6, 13, "Light Gray Concrete")
   both(3, 5, 13, 7, 5, 14, "Glass")
-  // 壁キック用の柱
-  four(4, 0, 4, 5, 9, 5, "White Concrete")
-  four(4, 4, 4, 5, 4, 5, "Purple Neon")
-  four(4, 9, 4, 5, 9, 5, "Purple Neon")
-  // 段差とジャンプ台
-  both(9, 0, 5, 14, 1, 5, "Gray Concrete")
-  both(2, 0, 9, 2, 0, 12, "Gray Concrete")
+  // 壁キック用の柱 2 本
+  both(4, 0, 4, 5, 9, 5, "White Concrete")
+  both(4, 4, 4, 5, 4, 5, "Purple Neon")
+  both(4, 9, 4, 5, 9, 5, "Purple Neon")
+  // ジャンプ台
   both(11, 0, 3, 11, 0, 3, "Strong Jump Pad")
   return ops
 }
@@ -2327,19 +2310,19 @@ function boxPlan() {
 // --- ツインシャフト (せまい縦穴。2 本のらせん階段が壁を登り、途中の輪とつながる) ---
 function shaftPlan() {
   const S = STAGES.shaft.size
-  const { ops, add, both, four, deck } = draft(S, STAGES.shaft.height)
+  const { ops, add, both, deck } = draft(S, STAGES.shaft.height)
   add(0, -1, 0, S - 1, -1, S - 1, "Purple Neon")
   add(1, -1, 1, S - 2, -1, S - 2, "Light Gray Concrete")
   add(6, -1, 6, 13, -1, 13, "White Concrete")
   frame(add, S, STAGES.shaft.height, [-1, 6, 13, S])
 
-  // 中央の柱と、高さ 6・11・16 の輪 (四すみは抜け穴)、頂上 22
+  // 中央の柱と、高さ 6・11 の輪 (四すみは抜け穴)、頂上 22
   add(8, 0, 8, 11, 21, 11, "White Concrete")
   for (const y of [3, 9, 14, 19]) add(8, y, 8, 11, y, 11, "Purple Neon")
-  for (const [y, c] of [[6, "Cyan"], [11, "Yellow"], [16, "Orange"]]) {
+  for (const [y, c] of [[6, "Cyan"], [11, "Yellow"]]) {
     deck(add, 6, 6, 13, 13, y, c + " Concrete", c + " Neon")
     add(8, y, 8, 11, y, 11, "White Concrete")
-    four(6, y, 6, 7, y, 7, "Air")
+    for (const x of [6, 12]) for (const z of [6, 12]) add(x, y, z, x + 1, y, z + 1, "Air")
   }
   deck(add, 6, 6, 13, 13, 22, "Red Concrete", "Red Neon")
 
@@ -2362,10 +2345,8 @@ function shaftPlan() {
   // らせんと輪をつなぐ橋
   both(10, 6, 2, 11, 6, 5, "Glass")
   both(14, 11, 10, 17, 11, 11, "Glass")
-  both(10, 16, 2, 11, 16, 5, "Glass")
   // 地上
-  both(13, 0, 7, 14, 1, 8, "Gray Concrete")
-  four(5, 0, 5, 5, 0, 5, "Strong Jump Pad")
+  both(5, 0, 5, 5, 0, 5, "Strong Jump Pad")
   return ops
 }
 
@@ -2403,7 +2384,7 @@ function practicePlan() {
 
 // --- ロビー (中央に Kit ショップ、左右に投票と練習部屋の案内役) ---
 // 到着地点の床。checkMap が建築済みかどうかの目印に使うので、マップの版を上げたら色も変える
-const SPAWN_BLOCK = "Orange Neon"
+const SPAWN_BLOCK = "White Neon"
 
 function lobbyPlan() {
   const ops = []
