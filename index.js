@@ -20,7 +20,7 @@ const CFG = {
   shaft: { dx: 43, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
   practice: { dx: 66, dy: 5, dz: 34 }, // 練習部屋
   // 天井の高さ (床から)。変更したら !buildmap をもう一度実行する。足場より低くはならない
-  ceiling: { tower: 22, box: 14, shaft: 26, practice: 34, lobby: 8 },
+  ceiling: { tower: 30, box: 22, shaft: 34, practice: 34, lobby: 12 },
 
   // --- 進行 ---
   minPlayers: 2,

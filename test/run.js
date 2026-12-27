@@ -113,7 +113,7 @@ test("建築: 天井を低くしたら、前の壁と天井が残らない。別
     const p = key.split(","); p.splice(-5, 5, 34, 26, 38, 26, 16); p[0] = 4
     return p.join(",")
   }
-  const left = ["-1,150,-1", "20,154,20", "66,151,8", "50,158,40", "50,146,20"]
+  const left = ["-1,153,-1", "20,154,20", "66,151,8", "50,158,40", "50,146,20"]
   for (const [move, want] of [[false, 0], [true, left.length]]) {
     const s = new Sim({ world: new Map(w), lobbyDb: { ...lobbyDb, pta_map: tall(lobbyDb.pta_map) }, owner: "db_P1" })
     if (move) s.lobbyDb.pta_map = s.lobbyDb.pta_map.replace(/^4,0,/, "4,500,")
