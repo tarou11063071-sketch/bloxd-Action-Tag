@@ -60,7 +60,7 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (521e6192aedf)。直すときは index.js を変えて node build.js を実行する
+// ここから下は index.js を短くしたもの (36aa93a8c3bd)。直すときは index.js を変えて node build.js を実行する
 const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=7;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
@@ -90,7 +90,7 @@ goal:"王冠を守り抜け!"},chaser:{label:"挑戦者",color:COL.white,tag:"",
 use:useHook},sub:{name:"ウェブ・トラップ",item:"Cotton",cd:14e3,text:"周囲6ブロックの敵を2.5秒 強スロー",use:useWeb}},teleporter:{name:"テレポーター",price:250,color:COL.purple,icon:"Moonstone",passive:"なし",main:{
 name:"ショート・ブリンク",item:"Moonstone",cd:2e3,text:"見ている向きへ7ブロック瞬間移動",use:useBlink},sub:{name:"スワップ",item:"Teleport Heart",cd:15e3,text:"見ている相手と位置を交換 (18ブロック)",use:useSwap}},chrono:{name:"クロノ",price:300,
 color:COL.gold,icon:"Gold Clock",passive:"なし",main:{name:"タイムリワインド",item:"Wood Clock",cd:5e3,text:"3秒前の自分の位置へ戻る",use:useRewind},sub:{name:"タイムストップ領域",item:"Gold Clock",cd:15e3,text:"周囲7ブロックの敵を2秒 スロー",
-use:useTimeStop}},engineer:{name:"エンジニア",price:200,color:COL.blue,icon:"Machine Parts",passive:"なし",main:{name:"バウンスパッド",item:"Machine Parts",cd:2500,text:"足元に5秒残るジャンプ台を出して跳ねる",use:usePad},sub:{
+use:useTimeStop}},engineer:{name:"エンジニア",price:200,color:COL.blue,icon:"Machine Parts",passive:"なし",main:{name:"バウンスパッド",item:"Machine Parts",cd:1e3,text:"足元に5秒残るジャンプ台を出して跳ねる",use:usePad},sub:{
 name:"スピードゲート",item:"Motor",cd:12e3,text:"踏むと3秒加速する床を6秒設置",use:useGate}},runner:{name:"ランナー",price:0,color:COL.green,icon:"Raw Voltite",passive:"移動が少し速い",speed:1.06,main:{name:"エアダッシュ",
 item:"Raw Voltite",cd:0,air:1,text:"見ている向きへ高速突進",use:useDash},sub:{name:"オーバードライブ",item:"Voltite Cell",cd:15e3,text:"4秒間 大幅に加速",use:useOverdrive}},jumper:{name:"ジャンパー",price:150,color:COL.green,
 icon:"Serpentite",passive:"落下ダメージ無効",noFall:true,main:{name:"ホップブースト",item:"Serpentite",cd:0,air:2,text:"前へ大きく跳ねる3段ジャンプ",use:useHop},sub:{name:"スーパージャンプ",item:"Serpentite Fragment",cd:1e4,

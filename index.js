@@ -248,7 +248,7 @@ const KITS = {
   },
   engineer: {
     name: "エンジニア", price: 200, color: COL.blue, icon: "Machine Parts", passive: "なし",
-    main: { name: "バウンスパッド", item: "Machine Parts", cd: 2500, text: "足元に5秒残るジャンプ台を出して跳ねる", use: usePad },
+    main: { name: "バウンスパッド", item: "Machine Parts", cd: 1000, text: "足元に5秒残るジャンプ台を出して跳ねる", use: usePad },
     sub: { name: "スピードゲート", item: "Motor", cd: 12000, text: "踏むと3秒加速する床を6秒設置", use: useGate },
   },
   // --- 常時型 ---
