@@ -42,7 +42,7 @@ class Sim {
   }
 
   load() {
-    const api = this.makeApi()
+    const api = (this.api = this.makeApi())
     this.ctx = vm.createContext({ console, Math, JSON, Object, Array, String, Number, isFinite, Infinity })
     // World Code のエンジンに無い機能 (Uint8Array など) を使ったら失敗するように、基本の物だけ残す
     vm.runInContext("for (const k of Object.getOwnPropertyNames(globalThis)) if (!" + JSON.stringify(BASIC) + ".includes(k)) delete globalThis[k]", this.ctx)

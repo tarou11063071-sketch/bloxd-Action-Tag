@@ -842,6 +842,27 @@ test("ニンジャ: 平地ステップ・壁キック (能力とジャンプ)・
   clean(r.s)
 })
 
+test("ニンジャ: 壁に密着していても壁キックが出る (通知あり・通知なし・壁を足場と報告される場合)", () => {
+  for (const [silent, wallAsFloor] of [[false, false], [true, false], [false, true], [true, true]]) {
+    const { s, me, p } = ability("ninja", 1, [16.4, 0, 7.5], [1, 0, 0])
+    s.noAirJumpEvent = silent
+    // 実機では体が壁へわずかにめり込んだ位置が届くことがある
+    const api = s.api, pos = api.getPosition, stand = api.getBlockCoordinatesPlayerStandingOn
+    api.getPosition = (id) => { const q = pos(id); if (id === me && q[0] > 16.6 && q[0] < 17) q[0] = 16.76; return q }
+    if (wallAsFloor) api.getBlockCoordinatesPlayerStandingOn = (id) => { const b = stand(id), q = p.pos; return b.length || id !== me || q[0] < 16.6 || q[0] > 17 ? b : [[17, Math.floor(q[1]) - 1, 7]] }
+    const why = "通知なし " + silent + " 壁を足場と報告 " + wallAsFloor
+    put(s, me, 16.69, 5.5, 7.5); p.move = [1, 0]
+    s.step(8)
+    const hint = JSON.stringify(p.opts.crosshairText)
+    const y = p.pos[1]
+    s.tapJump(me); p.move = [0, 0]
+    s.step(5)
+    assert.ok(st(s, me, "kickAt") > 0 && p.pos[0] < 15.7 && p.pos[1] > y + 1, "壁キックが出ない: " + why + " " + p.pos)
+    assert.match(hint, /壁キック/, why)
+    clean(s)
+  }
+})
+
 test("テレポーター: ブリンクは壁に埋まらず外にも出ない・スワップ", () => {
   let r = ability("teleporter", 0, [3.5, 0, 36.5], [1, 0, 0])
   assert.ok(r.p.pos[0] - r.from[0] > 6.5 && r.p.pos[0] - r.from[0] < 8.5, "ブリンク " + r.p.pos)

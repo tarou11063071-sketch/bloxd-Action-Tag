@@ -59,7 +59,7 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (3f0bb50c03ed)。直すときは index.js を変えて node build.js を実行する
+// ここから下は index.js を短くしたもの (f139c763581a)。直すときは index.js を変えて node build.js を実行する
 const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=5;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
@@ -236,30 +236,31 @@ const o=now();const n=o-e.lastAlt<220;e.lastAlt=o;if(!playing(e)||e.hold||e.role
 ;return true}function giveItem(e,t){const o=KITS[e.mKit];const n=e.cooling[t];call("setItemSlot",e.id,t==="sub"&&byItem(o)?1:0,o[t].item,null,{customDisplayName:o[t].name,
 customDescription:"右クリック: "+o[t].text+(byItem(o)?"":"\n空中でジャンプ: "+o.main.text),customAttributes:{bar:{fraction:n?.05:1,colour:n?COL.red:COL.green}}})}function canMove(e){const t=now()
 ;if(e.role==="frozen"||e.hold)return false;if(t<e.hookUntil)return true;if(byItem(KITS[e.mKit]))return false;if(e.wall&&t-e.kickAt>180)return true;return e.airMoves<KITS[e.mKit].main.air}
-function onGround(e){const t=call("getPosition",e.id)||e.pos;for(const e of[-.29,.29])for(const o of[-.29,.29])if(solid(t[0]+e,t[1]-.25,t[2]+o))return true;return false}
-const allowJump=e=>opt(e,"airJumpCount",e.airUsed+(canMove(e)?1:0));function tickAir(e){const t=now();const o=call("getBlockCoordinatesPlayerStandingOn",e.id);if(o&&o.length){
-Object.assign(e,freshAir());return allowJump(e)}e.airTicks++;if(e.mKit==="ninja"&&tickN%2===0){if(tickN%4===0)e.lookDir=look(e);const o=findWall(e);if(o){e.wall=o;e.wallAt=t
-}else if(t-e.wallAt>150)e.wall=null}const n=call("getVelocity",e.id);const i=n?n[1]:0;if(e.airTicks>3&&i-e.velY>4&&i>CFG.jumpPower*.6&&t-e.flungAt>300&&t-e.jumpedAt>300&&!onGround(e))airJump(e)
-;e.velY=i;allowJump(e)}function onJump(e){if(!playing(e)||e.hold||e.role==="frozen")return;const t=e.airTicks<=2&&!e.offGround;if(t||onGround(e)){Object.assign(e,freshAir(),{offGround:true})
-;allowJump(e)}else if(now()-e.jumpedAt>60)airJump(e)}function airJump(e){e.airUsed++;e.jumpedAt=now();if(canMove(e))moveTech(e);allowJump(e)}function moveTech(e){
-if(now()<e.hookUntil)return releaseHook(e);e.airMoves++;fire(e,"main",false)}function moveButton(e){if(byItem(KITS[e.mKit]))return useItem(e,"main");if(!playing(e)||e.hold||e.role==="frozen")return
-;if(onGround(e))return small(e,"空中でもう一度ジャンプ!",COL.gray);if(canMove(e))moveTech(e);allowJump(e)}function tickKit(e){checkCooldowns(e);if(!playing(e))return;tickTrail(e);if(tickN%4===0)aimHint(e)
-;tickAir(e);if(e.mKit==="chrono"&&tickN%5===0){e.hist.push({t:now(),p:e.pos.slice()});while(e.hist.length>16)e.hist.shift()}}function checkCooldowns(e){for(const t of["main","sub"]){
-if(!e.cooling[t]||now()<e.cd[t])continue;e.cooling[t]=false;giveItem(e,t);sound(e,t==="main"?"uiClick":"harp_pling",.35,1.5);if(e.buffer===t&&e.role!=="frozen"){e.buffer="";fire(e,t,true)}
-if(!playing(e))return}}function allied(e,t){if(e===t)return true;if(e.practice)return!t.dummy;if(M.mode!=="infection"&&M.mode!=="freeze_tag")return false;return e.role==="oni"===(t.role==="oni")}
+function onGround(e){const t=call("getPosition",e.id)||e.pos;for(const e of[-.29,.29])for(const o of[-.29,.29]){if(solid(t[0]+e,t[1]-.25,t[2]+o)&&!solid(t[0]+e,t[1]+.3,t[2]+o))return true}return false
+}const allowJump=e=>opt(e,"airJumpCount",e.airUsed+(canMove(e)?1:0));function tickAir(e){const t=now();const o=call("getBlockCoordinatesPlayerStandingOn",e.id)
+;if(o&&o.some(e=>!solid(e[0],e[1]+1,e[2])||!solid(e[0],e[1]+2,e[2]))){Object.assign(e,freshAir());return allowJump(e)}e.airTicks++;if(e.mKit==="ninja"&&tickN%2===0){if(tickN%4===0)e.lookDir=look(e)
+;const o=findWall(e);if(o){e.wall=o;e.wallAt=t}else if(t-e.wallAt>300)e.wall=null}const n=call("getVelocity",e.id);const i=n?n[1]:0;const r=e.mKit==="ninja"&&i<11.8;const s=r?100:300
+;if(e.airTicks>3&&i-e.velY>(r?2.5:4)&&i>CFG.jumpPower*.6&&t-e.flungAt>s&&t-e.jumpedAt>s&&!onGround(e))airJump(e);e.velY=i;allowJump(e)}function onJump(e){
+if(!playing(e)||e.hold||e.role==="frozen")return;const t=e.airTicks<=2&&!e.offGround;if(t||onGround(e)){Object.assign(e,freshAir(),{offGround:true});allowJump(e)}else if(now()-e.jumpedAt>60)airJump(e)
+}function airJump(e){e.airUsed++;e.jumpedAt=now();if(canMove(e))moveTech(e);allowJump(e)}function moveTech(e){if(now()<e.hookUntil)return releaseHook(e);e.airMoves++;fire(e,"main",false)}
+function moveButton(e){if(byItem(KITS[e.mKit]))return useItem(e,"main");if(!playing(e)||e.hold||e.role==="frozen")return;if(onGround(e))return small(e,"空中でもう一度ジャンプ!",COL.gray)
+;if(canMove(e))moveTech(e);allowJump(e)}function tickKit(e){checkCooldowns(e);if(!playing(e))return;tickTrail(e);if(tickN%4===0)aimHint(e);tickAir(e);if(e.mKit==="chrono"&&tickN%5===0){e.hist.push({
+t:now(),p:e.pos.slice()});while(e.hist.length>16)e.hist.shift()}}function checkCooldowns(e){for(const t of["main","sub"]){if(!e.cooling[t]||now()<e.cd[t])continue;e.cooling[t]=false;giveItem(e,t)
+;sound(e,t==="main"?"uiClick":"harp_pling",.35,1.5);if(e.buffer===t&&e.role!=="frozen"){e.buffer="";fire(e,t,true)}if(!playing(e))return}}function allied(e,t){if(e===t)return true
+;if(e.practice)return!t.dummy;if(M.mode!=="infection"&&M.mode!=="freeze_tag")return false;return e.role==="oni"===(t.role==="oni")}
 const around=(e,t,o)=>targets(e).filter(n=>n!==e&&n.role!=="frozen"&&dist3(n.pos,e.pos)<=t&&o(n));const foes=(e,t)=>around(e,t,t=>!allied(e,t)&&t.safeUntil<now())
 ;const eyeOf=e=>[e.pos[0],e.pos[1]+1.5,e.pos[2]];function findHook(e,t){const o=eyeOf(e);const n=CFG.hookAssist;const i=[-t[2]*n,0,t[0]*n];for(const e of[[0,0,0],[0,n,0],[0,-n,0],i,[-i[0],0,-i[2]]]){
 const n=[t[0]+e[0],t[1]+e[1],t[2]+e[2]];const i=Math.sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);const r=rayBlock(o,n.map(e=>e/i),22);if(r)return r}return null}function aimHint(e){
-if(e.mKit!=="spider"&&e.mKit!=="teleporter")return;let t="";if(e.role!=="frozen"&&!e.hold){if(e.mKit==="spider"){if(e.cd.main<=now()&&findHook(e,look(e)))t=[txt("[ フック ]",COL.green,16,true)]
-}else if(e.cd.sub<=now()){const o=findSwap(e,look(e));if(o)t=[txt("[ "+o.name.slice(0,16)+" ]",COL.purple,16,true)]}}opt(e,"crosshairText",t)}function releaseHook(e){
-const t=call("getVelocity",e.id)||[0,0,0];fling(e,[t[0],Math.max(t[1],0)*.5+11,t[2]],0,450);ring(e.pos,.6,[255,255,255],"glint");soundAt(e.pos,"sweep6",.7,1.6)}function useHook(e,t){const o=eyeOf(e)
-;const n=findHook(e,t);if(!n)return"フックが届かない";let i=[n.pos[0]+n.face[0]*.7,n.pos[1]-.5,n.pos[2]+n.face[2]*.7];let r=false
-;if(n.face[1]>0)i=[n.pos[0],n.y+1.4,n.pos[2]];else if(n.face[1]<0)i[1]=n.y-2.1;else{for(let t=0;t<=2&&!r;t++){const o=[n.x+.5,n.y+t+2.1,n.z+.5]
-;if(inArena(o,0,zoneOf(e))&&!solid(n.x,n.y+t+1,n.z)&&!solid(n.x,n.y+t+2,n.z)){i=o;r=true}}}const s=t=>{const o=CFG.gravity;return[(i[0]-e.pos[0])/t,(i[1]-e.pos[1])/t+.5*o*t,(i[2]-e.pos[2])/t]}
-;const l=e.pos.slice();const a=clamp(dist3(l,i)/34,.26,.7);const c=s(a);fling(e,c,1,a*1e3);e.hookUntil=now()+a*1e3;const u=e.flingId
-;const f=()=>P[e.id]===e&&e.flingId===u&&playing(e)&&e.role!=="frozen";laterFor(e,a*500,()=>{if(!f())return;const t=a/2;const o=[l[0]+c[0]*t,l[1]+c[1]*t-.5*CFG.gravity*t*t,l[2]+c[2]*t]
-;if(dist3(o,e.pos)>2.5){const o=s(Math.max(.25,t));call("setVelocity",e.id,o[0],o[1],o[2])}});const p=flat([i[0]-l[0],0,i[2]-l[2]]);if(r)laterFor(e,a*1e3,()=>{if(!f())return
-;const t=(i[0]-e.pos[0])*p[0]+(i[2]-e.pos[2])*p[2]
+if(e.mKit!=="spider"&&e.mKit!=="teleporter"&&e.mKit!=="ninja")return;let t="";if(e.role!=="frozen"&&!e.hold){if(e.mKit==="ninja"){if(e.wall&&e.airTicks>2)t=[txt("[ 壁キック ]",COL.purple,16,true)]
+}else if(e.mKit==="spider"){if(e.cd.main<=now()&&findHook(e,look(e)))t=[txt("[ フック ]",COL.green,16,true)]}else if(e.cd.sub<=now()){const o=findSwap(e,look(e))
+;if(o)t=[txt("[ "+o.name.slice(0,16)+" ]",COL.purple,16,true)]}}opt(e,"crosshairText",t)}function releaseHook(e){const t=call("getVelocity",e.id)||[0,0,0]
+;fling(e,[t[0],Math.max(t[1],0)*.5+11,t[2]],0,450);ring(e.pos,.6,[255,255,255],"glint");soundAt(e.pos,"sweep6",.7,1.6)}function useHook(e,t){const o=eyeOf(e);const n=findHook(e,t)
+;if(!n)return"フックが届かない";let i=[n.pos[0]+n.face[0]*.7,n.pos[1]-.5,n.pos[2]+n.face[2]*.7];let r=false;if(n.face[1]>0)i=[n.pos[0],n.y+1.4,n.pos[2]];else if(n.face[1]<0)i[1]=n.y-2.1;else{
+for(let t=0;t<=2&&!r;t++){const o=[n.x+.5,n.y+t+2.1,n.z+.5];if(inArena(o,0,zoneOf(e))&&!solid(n.x,n.y+t+1,n.z)&&!solid(n.x,n.y+t+2,n.z)){i=o;r=true}}}const s=t=>{const o=CFG.gravity
+;return[(i[0]-e.pos[0])/t,(i[1]-e.pos[1])/t+.5*o*t,(i[2]-e.pos[2])/t]};const l=e.pos.slice();const a=clamp(dist3(l,i)/34,.26,.7);const c=s(a);fling(e,c,1,a*1e3);e.hookUntil=now()+a*1e3
+;const u=e.flingId;const f=()=>P[e.id]===e&&e.flingId===u&&playing(e)&&e.role!=="frozen";laterFor(e,a*500,()=>{if(!f())return;const t=a/2
+;const o=[l[0]+c[0]*t,l[1]+c[1]*t-.5*CFG.gravity*t*t,l[2]+c[2]*t];if(dist3(o,e.pos)>2.5){const o=s(Math.max(.25,t));call("setVelocity",e.id,o[0],o[1],o[2])}});const p=flat([i[0]-l[0],0,i[2]-l[2]])
+;if(r)laterFor(e,a*1e3,()=>{if(!f())return;const t=(i[0]-e.pos[0])*p[0]+(i[2]-e.pos[2])*p[2]
 ;if(t<.8)call("setVelocity",e.id,c[0]*.35,clamp(c[1]-CFG.gravity*a,-4,5),c[2]*.35);else if(t<3.5&&Math.abs(e.pos[1]-i[1])<3)call("setVelocity",e.id,p[0]*6,clamp((i[1]-e.pos[1])*4,5,11),p[2]*6)})
 ;const d=call("attemptCreateMeshEntity","Box",{width:.5,height:.5,depth:.5,diffuseColor:[255,90,90],emissiveColor:[255,60,60],lineToEId:e.id},"");if(d){call("setPosition",d,n.pos[0],n.pos[1],n.pos[2])
 ;later(a*1e3+100,()=>call("deleteMeshEntity",d))}for(let e=1;e<=8;e++){const t=e/8;burst([o[0]+(n.pos[0]-o[0])*t,o[1]+(n.pos[1]-o[1])*t,o[2]+(n.pos[2]-o[2])*t],"glint",5,[255,170,170],{r:.15,power:1,

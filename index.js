@@ -1111,7 +1111,10 @@ function canMove(s) {
 // 足が地面に着いているか (ジャンプした瞬間の判定用)
 function onGround(s) {
   const p = call("getPosition", s.id) || s.pos
-  for (const dx of [-0.29, 0.29]) for (const dz of [-0.29, 0.29]) if (solid(p[0] + dx, p[1] - 0.25, p[2] + dz)) return true
+  for (const dx of [-0.29, 0.29]) for (const dz of [-0.29, 0.29]) {
+    // 足の高さにもブロックがある列は、床ではなく密着している壁
+    if (solid(p[0] + dx, p[1] - 0.25, p[2] + dz) && !solid(p[0] + dx, p[1] + 0.3, p[2] + dz)) return true
+  }
   return false
 }
 // 使える間だけ空中ジャンプを 1 回分許可する。使えないときに普通の空中ジャンプが出ないようにするため
@@ -1119,17 +1122,21 @@ const allowJump = (s) => opt(s, "airJumpCount", s.airUsed + (canMove(s) ? 1 : 0)
 function tickAir(s) {
   const t = now()
   const st = call("getBlockCoordinatesPlayerStandingOn", s.id)
-  if (st && st.length) { Object.assign(s, freshAir()); return allowJump(s) }
+  // 上に 2 段以上続く列は、足場ではなく密着している壁
+  if (st && st.some((b) => !solid(b[0], b[1] + 1, b[2]) || !solid(b[0], b[1] + 2, b[2]))) { Object.assign(s, freshAir()); return allowJump(s) }
   s.airTicks++
   if (s.mKit === "ninja" && tickN % 2 === 0) {
     if (tickN % 4 === 0) s.lookDir = look(s)
     const n = findWall(s)
-    if (n) { s.wall = n; s.wallAt = t } else if (t - s.wallAt > 150) s.wall = null   // 離れた直後も少しだけ受け付ける
+    if (n) { s.wall = n; s.wallAt = t } else if (t - s.wallAt > 300) s.wall = null   // 離れた直後も少しだけ受け付ける
   }
   // 空中ジャンプの通知が来なかったときの予備: 空中で急に上向きの速度が付いたら、ジャンプしたとみなす
   const v = call("getVelocity", s.id)
   const y = v ? v[1] : 0
-  if (s.airTicks > 3 && y - s.velY > 4 && y > CFG.jumpPower * 0.6 && t - s.flungAt > 300 && t - s.jumpedAt > 300 && !onGround(s)) airJump(s)
+  // ニンジャは壁から壁へすぐ跳ぶので、壁キックの勢い (13.5) と見分けたうえで早めに受け付ける
+  const kick = s.mKit === "ninja" && y < 11.8
+  const wait = kick ? 100 : 300
+  if (s.airTicks > 3 && y - s.velY > (kick ? 2.5 : 4) && y > CFG.jumpPower * 0.6 && t - s.flungAt > wait && t - s.jumpedAt > wait && !onGround(s)) airJump(s)
   s.velY = y
   allowJump(s)
 }
@@ -1206,12 +1213,12 @@ function findHook(s, d) {
   }
   return null
 }
-// 照準の横に、フックが届くか・スワップの相手が誰かを出す
+// 照準の横に、壁キックできるか・フックが届くか・スワップの相手が誰かを出す
 function aimHint(s) {
-  if (s.mKit !== "spider" && s.mKit !== "teleporter") return
+  if (s.mKit !== "spider" && s.mKit !== "teleporter" && s.mKit !== "ninja") return
   let hint = ""
   if (s.role !== "frozen" && !s.hold) {
-    if (s.mKit === "spider") { if (s.cd.main <= now() && findHook(s, look(s))) hint = [txt("[ フック ]", COL.green, 16, true)] } else if (s.cd.sub <= now()) {
+    if (s.mKit === "ninja") { if (s.wall && s.airTicks > 2) hint = [txt("[ 壁キック ]", COL.purple, 16, true)] } else if (s.mKit === "spider") { if (s.cd.main <= now() && findHook(s, look(s))) hint = [txt("[ フック ]", COL.green, 16, true)] } else if (s.cd.sub <= now()) {
       const o = findSwap(s, look(s))
       if (o) hint = [txt("[ " + o.name.slice(0, 16) + " ]", COL.purple, 16, true)]
     }
