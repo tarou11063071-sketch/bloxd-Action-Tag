@@ -40,9 +40,13 @@ const CFG = {
 
   // --- 移動 ---
   oniSpeedLevel: 1,      // 鬼・爆弾持ちに常時付ける Speed 効果の強さ
-  wallKicks: 4,          // ニンジャが着地せずに、ジャンプで続けられる壁キックの回数
-  airControl: 1.35,      // 空中での曲がりやすさ (1 が Bloxd の標準)
-  speedFov: 1.3,         // 速く動いたときに視野が広がる強さ (1 が標準)
+  runSpeed: 1.3,         // 全員の足の速さ (1 が Bloxd の標準)
+  jumpPower: 9,          // 全員のジャンプの強さ (8 が標準)
+  airDrag: 0.6,          // 空中での減速 (1 が標準。小さいほど勢いが残る)
+  surge: 1.2,            // 空中ジャンプ技を決めた後に、少しの間かかる加速
+  surgeMs: 1300,
+  airControl: 1.6,      // 空中での曲がりやすさ (1 が Bloxd の標準)
+  speedFov: 1.6,         // 速く動いたときに視野が広がる強さ (1 が標準)
   bufferMs: 350,         // クールタイムがあと少しのときの先行入力を受け付ける時間
   hookAssist: 0.12,      // フックが外れたとき、近くの壁を探す広さ
   practiceCdMs: 1000,    // 練習部屋でのクールタイムの上限 (本番より短くして何度も試せるように)
@@ -219,48 +223,54 @@ const SURVIVE_ROLES = { runner: true, alive: true }
 // ----------------------------------------------------------------------------
 // 3. Kit (cd はクールタイムのミリ秒。use は成功なら true、失敗なら短い理由を返す)
 // ----------------------------------------------------------------------------
+//   main = 空中でもう一度ジャンプすると出る移動技。air は着地するまでに使える回数 (0 = 制限なし)、cd 0 = 待ち時間なし
+//   sub  = 右クリックで使うスキル
 const KITS = {
   spider: {
     name: "スパイダー", price: 0, color: COL.red, icon: "Copper Wire", passive: "落下ダメージ無効", noFall: true,
-    main: { name: "スパイダー・フック", item: "Copper Wire", cd: 3500, text: "見ている壁へ一気に飛ぶ (22ブロック)", use: useHook },
+    main: { name: "スパイダー・フック", item: "Copper Wire", cd: 1800, air: 0, text: "見ている壁へ一気に飛ぶ (22ブロック)。飛行中にもう一度ジャンプで切り離し", use: useHook },
     sub: { name: "ウェブ・トラップ", item: "Cotton", cd: 14000, text: "周囲6ブロックの敵を2.5秒 強スロー", use: useWeb },
   },
   runner: {
     name: "ランナー", price: 0, color: COL.green, icon: "Raw Voltite", passive: "移動が少し速い", speed: 1.06,
-    main: { name: "エアダッシュ", item: "Raw Voltite", cd: 3000, text: "空中でも前へ高速突進", use: useDash },
+    main: { name: "エアダッシュ", item: "Raw Voltite", cd: 0, air: 1, text: "見ている向きへ高速突進", use: useDash },
     sub: { name: "オーバードライブ", item: "Voltite Cell", cd: 15000, text: "4秒間 大幅に加速", use: useOverdrive },
   },
   jumper: {
-    name: "ジャンパー", price: 150, color: COL.green, icon: "Serpentite", passive: "2段ジャンプ + 落下ダメージ無効", noFall: true, airJump: 1,
-    main: { name: "ホップブースト", item: "Serpentite", cd: 3500, text: "前へ軽く跳ねる", use: useHop },
+    name: "ジャンパー", price: 150, color: COL.green, icon: "Serpentite", passive: "落下ダメージ無効", noFall: true,
+    main: { name: "ホップブースト", item: "Serpentite", cd: 0, air: 2, text: "前へ大きく跳ねる3段ジャンプ", use: useHop },
     sub: { name: "スーパージャンプ", item: "Serpentite Fragment", cd: 10000, text: "特大ジャンプ", use: useSuperJump },
   },
   ninja: {
-    name: "ニンジャ", price: 200, color: COL.purple, icon: "Iron Fragment", passive: "少し速い + 壁際でジャンプすると壁キック", speed: 1.05,
-    main: { name: "壁キック / シャドウステップ", item: "Iron Fragment", cd: 2500, text: "壁際は壁キック、平地は高速ステップ", use: useStep },
+    name: "ニンジャ", price: 200, color: COL.purple, icon: "Iron Fragment", passive: "移動が少し速い", speed: 1.05,
+    main: { name: "壁キック / シャドウステップ", item: "Iron Fragment", cd: 0, air: 1, text: "壁際は壁キック (何度でも)、壁が無ければ高速ステップ", use: useStep },
     sub: { name: "煙玉", item: "Coal", cd: 14000, text: "3秒間 透明 + 加速", use: useSmoke },
   },
   teleporter: {
     name: "テレポーター", price: 250, color: COL.purple, icon: "Moonstone", passive: "なし",
-    main: { name: "ショート・ブリンク", item: "Moonstone", cd: 4000, text: "5ブロック先へ瞬間移動", use: useBlink },
+    main: { name: "ショート・ブリンク", item: "Moonstone", cd: 2000, air: 0, text: "見ている向きへ7ブロック瞬間移動", use: useBlink },
     sub: { name: "スワップ", item: "Teleport Heart", cd: 15000, text: "見ている相手と位置を交換 (18ブロック)", use: useSwap },
   },
   chrono: {
     name: "クロノ", price: 300, color: COL.gold, icon: "Gold Clock", passive: "なし",
-    main: { name: "タイムリワインド", item: "Wood Clock", cd: 6000, text: "3秒前の自分の位置へ戻る", use: useRewind },
+    main: { name: "タイムリワインド", item: "Wood Clock", cd: 5000, air: 0, text: "3秒前の自分の位置へ戻る", use: useRewind },
     sub: { name: "タイムストップ領域", item: "Gold Clock", cd: 15000, text: "周囲7ブロックの敵を2秒 スロー", use: useTimeStop },
   },
   blaster: {
     name: "ブラスター", price: 250, color: COL.orange, icon: "Magmasteel", passive: "なし",
-    main: { name: "ロケット・ジャンプ", item: "Magmasteel Fragment", cd: 4000, text: "爆風で視線と逆の上空へ飛ぶ", use: useRocket },
+    main: { name: "ロケット・ジャンプ", item: "Magmasteel Fragment", cd: 0, air: 1, text: "爆風で前の上空へ飛ぶ", use: useRocket },
     sub: { name: "衝撃波", item: "Magmasteel", cd: 12000, text: "周囲6ブロックの相手を吹き飛ばす", use: useShockwave },
   },
   engineer: {
     name: "エンジニア", price: 200, color: COL.blue, icon: "Machine Parts", passive: "なし",
-    main: { name: "バウンスパッド", item: "Machine Parts", cd: 4000, text: "足元に5秒残るジャンプ台", use: usePad },
+    main: { name: "バウンスパッド", item: "Machine Parts", cd: 0, air: 1, text: "足元に5秒残るジャンプ台を出して跳ねる", use: usePad },
     sub: { name: "スピードゲート", item: "Motor", cd: 12000, text: "踏むと3秒加速する床を6秒設置", use: useGate },
   },
 }
+// 移動技の使える回数の説明
+const mainRule = (a) => (a.cd ? a.cd / 1000 + "秒ごと" : "着地するたび" + a.air + "回")
+const kitText = (k) => "空中でジャンプ: " + k.main.name + " (" + mainRule(k.main) + ")\n" + k.main.text +
+  "\n右クリック: " + k.sub.name + " (" + k.sub.cd / 1000 + "秒)\n" + k.sub.text + "\n常時: " + k.passive
 const KIT_KEYS = Object.keys(KITS)
 const FREE_KITS = KIT_KEYS.filter((k) => KITS[k].price === 0)
 
@@ -576,6 +586,8 @@ function newPlayer(id) {
     ready: false, arrow: false, shopAt: 0, ...freshMatchState("spider"),
   }
 }
+// 空中ジャンプの状態。airUsed = 着地してからの空中ジャンプ回数、airMoves = そのうち移動技に使った回数
+const freshAir = () => ({ airTicks: 0, airUsed: 0, airMoves: 0, airFail: false, offGround: false, wall: null, wallAt: 0, velY: 0, jumpedAt: 0, flungAt: 0 })
 // 試合・練習・ロビーに入るたびに初期化する値
 function freshMatchState(kit) {
   return {
@@ -583,7 +595,8 @@ function freshMatchState(kit) {
     boostUntil: 0, boostMul: 1, slowUntil: 0, slowMul: 1, invisUntil: 0, glideUntil: 0, wrap: null, trail: null, buffer: "", hookUntil: 0, hadBomb: false,
     noTouchUntil: 0, safeUntil: 0, frozenAt: 0, anchor: null,
     mTags: 0, points: 0, crownSec: 0, survive: 0, firstOni: false, paid: {},
-    hist: [], airTicks: 0, wall: null, airUsed: 0, kickAt: 0, lookDir: [0, 0, 1],
+    hist: [], kickAt: 0, surgeUntil: 0, ...freshAir(),
+    lookDir: [0, 0, 1],
   }
 }
 
@@ -651,11 +664,18 @@ function credit(a, b, str, color) {
   pay(a, CFG.coin.touch, b, "touch")
   refund(a)
 }
-// タッチや救出に成功したら、通常能力をすぐ使えるようにする
+// タッチや救出に成功したら、移動技をすぐ使えるようにする。待ち時間の無い Kit は代わりにスキルを早める
 function refund(s) {
-  if (s.cd.main <= now()) return
-  s.cd.main = now()
-  small(s, "能力リセット!", COL.green)
+  const t = now()
+  s.airMoves = 0
+  s.airFail = false
+  if (s.cd.main > t) {
+    s.cd.main = t
+    small(s, "能力リセット!", COL.green)
+  } else if (!KITS[s.mKit].main.cd && s.cd.sub > t) {
+    s.cd.sub -= 4000
+    small(s, "スキル短縮!", COL.green)
+  }
 }
 
 function isAdmin(s) {
@@ -796,8 +816,7 @@ function refreshKitShop(s) {
       image: k.icon, canBuy: !on && (own || short <= 0), isSelected: on, sortPriority: KIT_KEYS.length - i,
       customTitle: k.name + (own ? "" : "  " + k.price + "コイン"),
       buyButtonText: on ? "装備中" : own ? "装備する" : short > 0 ? "あと" + short + "コイン" : k.price + "コインで買う",
-      description: "通常: " + k.main.name + " (" + k.main.cd / 1000 + "秒)\n" + k.main.text +
-        "\nスキル: " + k.sub.name + " (" + k.sub.cd / 1000 + "秒)\n" + k.sub.text + "\n常時: " + k.passive,
+      description: kitText(k),
     })
   })
 }
@@ -821,7 +840,7 @@ function refreshPracticeShop(s) {
     call("createShopItemForPlayer", s.id, "practice", key, {
       image: k.icon, canBuy: !on, isSelected: on, sortPriority: KIT_KEYS.length - i, customTitle: k.name,
       buyButtonText: on ? "練習中" : s.practice ? "このKitに替える" : "このKitで練習",
-      description: "通常: " + k.main.name + "\n" + k.main.text + "\nスキル: " + k.sub.name + "\n" + k.sub.text + "\n常時: " + k.passive,
+      description: kitText(k),
     })
   })
 }
@@ -929,12 +948,13 @@ function syncMove(s) {
   const invis = s.invisUntil > t
   const kit = kitNow(s)
   const active = s.practice || s.inMatch
-  let mul = active && s.role !== "spec" ? kit.speed || 1 : 1
+  let mul = CFG.runSpeed * (active && s.role !== "spec" ? kit.speed || 1 : 1)
+  if (s.surgeUntil > t) mul *= CFG.surge
   if (boosted) mul *= s.boostMul
   if (slowed) mul *= s.slowMul
   opt(s, "speedMultiplier", stuck ? 0.001 : Math.round(mul * 1000) / 1000)
-  opt(s, "jumpAmount", stuck ? 0.001 : slowed && s.slowMul < 0.4 ? 5 : 8)
-  opt(s, "airFrictionScale", !stuck && s.glideUntil > t ? 0 : 1)
+  opt(s, "jumpAmount", stuck ? 0.001 : slowed && s.slowMul < 0.4 ? 5 : CFG.jumpPower)
+  opt(s, "airFrictionScale", !stuck && s.glideUntil > t ? 0 : active ? CFG.airDrag : 1)
   effect(s, "Speed", !stuck && active && (boosted || FAST_ROLES[s.role]) ? CFG.oniSpeedLevel : 0)
   opt(s, "airAccScale", active && !stuck ? CFG.airControl : 1)
   const a = effect(s, "Slowness", slowed ? 1 : 0)
@@ -977,6 +997,7 @@ function teleport(s, p) {
   if (s.dummy) return moveDummy(s, p)
   s.flingId++
   s.glideUntil = s.hookUntil = 0
+  s.flungAt = now()
   s.pos = p.slice()
   s.prev = null
   if (s.role === "frozen") s.anchor = p.slice()
@@ -988,6 +1009,7 @@ function fling(s, v, keep, glide, hurt) {
   if (s.dummy) { s.vel = v.slice(); s.homeAt = now() + 3000; return }
   const id = ++s.flingId
   s.hookUntil = 0
+  s.flungAt = now()
   s.glideUntil = now() + (glide || 300)
   opt(s, "airFrictionScale", 0)
   if (!hurt) call("preventFallDamageNextGrounding", s.id)
@@ -1017,53 +1039,115 @@ function unfreeze(s) {
 // ----------------------------------------------------------------------------
 // 9. 能力
 // ----------------------------------------------------------------------------
-function useAbility(s, slot) {
+// スキル (右クリック・F キー・画面のボタン)
+function useSkill(s) {
   const t = now()
   const held = t - s.lastAlt < 220   // 押しっぱなし・二重の通知
   s.lastAlt = t
-  if (!playing(s) || s.hold) return
-  if (s.role === "frozen") return
-  // フックで飛んでいる途中にもう一度押すと、糸を切って上へ跳ねる
-  if (slot === "main" && t < s.hookUntil) {
-    if (!held) releaseHook(s)
-    return
-  }
-  if (t < s.cd[slot]) {
+  if (!playing(s) || s.hold || s.role === "frozen") return
+  if (t < s.cd.sub) {
     if (held) return
-    if (s.cd[slot] - t <= CFG.bufferMs) { s.buffer = slot; return }   // 先行入力: 使えるようになった瞬間に発動
-    if (t - s.cdMsgAt > 400) {
-      s.cdMsgAt = t
-      small(s, KITS[s.mKit][slot].name + "  あと " + ((s.cd[slot] - t) / 1000).toFixed(1) + "秒", COL.gray)
-      sound(s, "uiClick", 0.3, 0.7)
-    }
+    if (s.cd.sub - t <= CFG.bufferMs) { s.buffer = "sub"; return }   // 先行入力: 使えるようになった瞬間に発動
+    coolingMsg(s, "sub")
     return
   }
-  fireAbility(s, slot, held)
+  s.buffer = ""
+  fire(s, "sub", held)
 }
-function fireAbility(s, slot, quiet) {
+function coolingMsg(s, slot) {
+  if (now() - s.cdMsgAt < 400) return
+  s.cdMsgAt = now()
+  small(s, KITS[s.mKit][slot].name + "  あと " + ((s.cd[slot] - now()) / 1000).toFixed(1) + "秒", COL.gray)
+  sound(s, "uiClick", 0.3, 0.7)
+}
+// 能力を実行する。使えなかったら false
+function fire(s, slot, quiet) {
   const t = now()
   const a = KITS[s.mKit][slot]
-  s.buffer = ""
   s.lookDir = look(s)
   s.pos = call("getPosition", s.id) || s.pos
   const ok = a.use(s, s.lookDir)
   if (ok !== true) {
     if (!quiet && ok) { small(s, ok, COL.gray); sound(s, "uiClick", 0.3, 0.7) }
-    return
+    return false
   }
+  if (!a.cd) return true
   const cd = s.practice ? Math.min(a.cd, CFG.practiceCdMs) : a.cd
   s.cd[slot] = t + cd
   s.cooling[slot] = true
-  giveAbilityItem(s, slot)
-  if (slot === "main") call("initiateMiddleScreenBar", s.id, cd)
+  if (slot === "sub") giveSkillItem(s)
+  if (slot === "main" || !KITS[s.mKit].main.cd) call("initiateMiddleScreenBar", s.id, cd)
+  return true
 }
-function giveAbilityItem(s, slot) {
-  const a = KITS[s.mKit][slot]
-  const cooling = s.cooling[slot]
-  call("setItemSlot", s.id, slot === "main" ? 0 : 1, a.item, null, {
-    customDisplayName: a.name, customDescription: a.text,
+function giveSkillItem(s) {
+  const k = KITS[s.mKit]
+  const cooling = s.cooling.sub
+  call("setItemSlot", s.id, 0, k.sub.item, null, {
+    customDisplayName: k.sub.name, customDescription: "右クリック: " + k.sub.text + "\n空中でジャンプ: " + k.main.text,
     customAttributes: { bar: { fraction: cooling ? 0.05 : 1, colour: cooling ? COL.red : COL.green } },
   })
+}
+
+// --- 空中ジャンプで出る移動技 ---
+function canMove(s) {
+  const t = now()
+  if (s.role === "frozen" || s.hold) return false
+  if (t < s.hookUntil) return true                       // フックの切り離し
+  if (s.airFail || t < s.cd.main) return false
+  if (s.wall && t - s.kickAt > 180) return true          // 壁キックは何度でも
+  const limit = KITS[s.mKit].main.air
+  return !limit || s.airMoves < limit
+}
+// 足が地面に着いているか (ジャンプした瞬間の判定用)
+function onGround(s) {
+  const p = call("getPosition", s.id) || s.pos
+  for (const dx of [-0.29, 0.29]) for (const dz of [-0.29, 0.29]) if (solid(p[0] + dx, p[1] - 0.25, p[2] + dz)) return true
+  return false
+}
+// 使える間だけ空中ジャンプを 1 回分許可する。使えないときに普通の空中ジャンプが出ないようにするため
+const allowJump = (s) => opt(s, "airJumpCount", s.airUsed + (canMove(s) ? 1 : 0))
+function tickAir(s) {
+  const t = now()
+  const st = call("getBlockCoordinatesPlayerStandingOn", s.id)
+  if (st && st.length) { Object.assign(s, freshAir()); return allowJump(s) }
+  s.airTicks++
+  if (s.mKit === "ninja" && tickN % 2 === 0) {
+    if (tickN % 4 === 0) s.lookDir = look(s)
+    const n = findWall(s)
+    if (n) { s.wall = n; s.wallAt = t } else if (t - s.wallAt > 150) s.wall = null   // 離れた直後も少しだけ受け付ける
+  }
+  // 空中ジャンプの通知が来なかったときの予備: 空中で急に上向きの速度が付いたら、ジャンプしたとみなす
+  const v = call("getVelocity", s.id)
+  const y = v ? v[1] : 0
+  if (s.airTicks > 3 && y - s.velY > 4 && y > CFG.jumpPower * 0.6 && t - s.flungAt > 300 && t - s.jumpedAt > 300 && !onGround(s)) airJump(s)
+  s.velY = y
+  allowJump(s)
+}
+function onJump(s) {
+  if (!playing(s) || s.hold || s.role === "frozen") return
+  // 通知が少し遅れて届き、もう足が離れていることがある。離れた直後の最初のジャンプは、地面からのジャンプとして扱う
+  const first = s.airTicks <= 2 && !s.offGround
+  if (first || onGround(s)) { Object.assign(s, freshAir(), { offGround: true }); allowJump(s) } else if (now() - s.jumpedAt > 60) airJump(s)
+}
+function airJump(s) {
+  s.airUsed++
+  s.jumpedAt = now()
+  if (canMove(s)) moveTech(s)
+  allowJump(s)
+}
+function moveTech(s) {
+  if (now() < s.hookUntil) return releaseHook(s)
+  s.airMoves++
+  if (fire(s, "main", false)) s.surgeUntil = now() + CFG.surgeMs
+  else s.airFail = true   // 着地するまで、空振りを繰り返して浮き続けられないようにする
+}
+// R キー・画面のボタンでも同じ技が出る。待ち時間のある技は地上からも使える
+function moveButton(s) {
+  if (!playing(s) || s.hold || s.role === "frozen") return
+  if (onGround(s) && !KITS[s.mKit].main.cd) return small(s, "空中でもう一度ジャンプ!", COL.gray)
+  if (canMove(s)) moveTech(s)
+  else if (s.cd.main > now()) coolingMsg(s, "main")
+  allowJump(s)
 }
 // 能力まわりの毎 tick の処理 (試合と練習部屋で共通)
 function tickKit(s) {
@@ -1071,20 +1155,23 @@ function tickKit(s) {
   if (!playing(s)) return
   tickTrail(s)
   if (tickN % 4 === 0) aimHint(s)
-  if (s.mKit === "ninja" && s.role !== "frozen" && tickN % 2 === 0) tickNinja(s)
+  tickAir(s)
   if (s.mKit === "chrono" && tickN % 5 === 0) {
     s.hist.push({ t: now(), p: s.pos.slice() })
     while (s.hist.length > 16) s.hist.shift()
   }
 }
 function checkCooldowns(s) {
-  for (const slot of ["main", "sub"]) {
-    if (!s.cooling[slot] || now() < s.cd[slot]) continue
-    s.cooling[slot] = false
-    giveAbilityItem(s, slot)
-    sound(s, slot === "main" ? "uiClick" : "harp_pling", 0.35, 1.5)
-    if (s.buffer === slot && s.role !== "frozen") fireAbility(s, slot, true)
-    if (!playing(s)) return
+  const t = now()
+  if (s.cooling.main && t >= s.cd.main) {
+    s.cooling.main = false
+    sound(s, "uiClick", 0.35, 1.5)
+  }
+  if (s.cooling.sub && t >= s.cd.sub) {
+    s.cooling.sub = false
+    giveSkillItem(s)
+    sound(s, "harp_pling", 0.35, 1.5)
+    if (s.buffer && s.role !== "frozen") { s.buffer = ""; fire(s, "sub", true) }
   }
 }
 
@@ -1127,7 +1214,7 @@ function aimHint(s) {
 }
 function releaseHook(s) {
   const v = call("getVelocity", s.id) || [0, 0, 0]
-  fling(s, [v[0], Math.max(v[1], 0) * 0.5 + 9, v[2]], 0, 250)
+  fling(s, [v[0], Math.max(v[1], 0) * 0.5 + 11, v[2]], 0, 450)
   ring(s.pos, 0.6, [255, 255, 255], "glint")
   soundAt(s.pos, "sweep6", 0.7, 1.6)
 }
@@ -1151,7 +1238,7 @@ function useHook(s, d) {
     return [(goal[0] - s.pos[0]) / left, (goal[1] - s.pos[1]) / left + 0.5 * g * left, (goal[2] - s.pos[2]) / left]
   }
   const from = s.pos.slice()
-  const time = clamp(dist3(from, goal) / 26, 0.32, 0.85)
+  const time = clamp(dist3(from, goal) / 34, 0.26, 0.7)
   const v = aim(time)
   fling(s, v, 1, time * 1000)
   s.hookUntil = now() + time * 1000
@@ -1213,7 +1300,7 @@ function useDash(s, d) {
   const y = clamp(d[1], -0.3, 0.8)
   const h = Math.sqrt(1 - y * y)
   const f = flat(d)
-  fling(s, [f[0] * h * 19, y * 14 + 4.5, f[2] * h * 19], 2)
+  fling(s, [f[0] * h * 26, y * 16 + 5, f[2] * h * 26], 2, 400)
   burst([s.pos[0], s.pos[1] + 0.8, s.pos[2]], "z-particle", 36, [120, 255, 170], { r: 0.5, power: 8, size: 0.45, dir1: [-f[0] - 0.4, 0, -f[2] - 0.4], dir2: [-f[0] + 0.4, 0.5, -f[2] + 0.4] })
   ring(s.pos, 0.8, [140, 255, 190], "glint")
   preset("speedOuter", s.pos)
@@ -1240,7 +1327,7 @@ function useOverdrive(s) {
 // --- ジャンパー ---
 function useHop(s, d) {
   const f = flat(d)
-  fling(s, [f[0] * 11, 10.5, f[2] * 11], 1)
+  fling(s, [f[0] * 15, 11, f[2] * 15], 1, 450)
   preset("jumpBoostOuter", s.pos)
   ring(s.pos, 0.7, [150, 255, 120], "bubble")
   burst(s.pos, "arrow", 14, [150, 255, 120], { r: 0.6, power: 5, size: 0.4, dir1: [-0.2, 0.8, -0.2], dir2: [0.2, 1.4, 0.2] })
@@ -1251,7 +1338,7 @@ function useHop(s, d) {
 function useSuperJump(s, d) {
   const f = flat(d)
   const k = clamp(1 - d[1], 0, 1) * 7   // 真上を見ていれば真上、前を見ていれば斜め前
-  fling(s, [f[0] * k, 21, f[2] * k], 1, 800)
+  fling(s, [f[0] * k * 1.6, 23, f[2] * k * 1.6], 1, 900)
   preset("jumpBoostInner", s.pos)
   preset("limeFirecrackerLarge", s.pos)
   preset("stomp", s.pos, 1.2)
@@ -1266,13 +1353,13 @@ function useSuperJump(s, d) {
 
 // --- ニンジャ ---
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-// 前後左右 1.2 ブロック以内の壁を探し、跳ね返る向きを返す
+// 前後左右 1.5 ブロック以内の壁を探し、跳ね返る向きを返す
 function findWall(s) {
   let best = null
   let score = 9
   for (const [dx, dz] of SIDES) {
     let last = ""
-    for (const d of [0.5, 0.85, 1.2]) {
+    for (const d of [0.5, 0.85, 1.2, 1.5]) {
       const x = s.pos[0] + dx * d, z = s.pos[2] + dz * d
       const cell = fl(x) + "," + fl(z)
       if (cell === last) continue
@@ -1290,18 +1377,19 @@ function wallKick(s, n) {
   const along = f[0] * n[0] + f[2] * n[1]
   const tx = f[0] - n[0] * along, tz = f[2] - n[1] * along   // 壁に沿った向きの勢いは残す
   s.kickAt = now()
-  fling(s, [n[0] * 10.5 + tx * 5, 13, n[1] * 10.5 + tz * 5], 1)
+  s.airMoves = 0   // 壁を蹴ると、ステップがもう一度使える
+  s.wall = null
+  fling(s, [n[0] * 12.5 + tx * 11, 13.5, n[1] * 12.5 + tz * 11], 1, 450)
   burst([s.pos[0] - n[0] * 0.5, s.pos[1] + 0.3, s.pos[2] - n[1] * 0.5], "generic_2", 26, [200, 160, 255], { power: 6, size: 0.4 })
   ring([s.pos[0] - n[0] * 0.5, s.pos[1] + 0.2, s.pos[2] - n[1] * 0.5], 0.5, [210, 170, 255], "glint")
   trail(s, 450, "soul_0", [180, 120, 255])
   soundAt(s.pos, "drumSwish2", 0.8, 1.3)
 }
 function useStep(s, d) {
-  const n = findWall(s)
+  const n = findWall(s) || s.wall
+  if (n && now() - s.kickAt > 180) { wallKick(s, n); return true }
   const f = flat(d)
-  const facing = n && f[0] * n[0] + f[2] * n[1] < -0.5
-  if (n && (s.airTicks >= 3 || facing)) { wallKick(s, n); return true }
-  fling(s, [f[0] * 17, 2.5, f[2] * 17], 2)
+  fling(s, [f[0] * 24, 4, f[2] * 24], 2, 350)
   ghost(s.pos, 450)
   const from = s.pos.slice()
   laterFor(s, 100, () => { if (dist3(from, s.pos) > 1) ghost(s.pos, 400) })
@@ -1321,27 +1409,10 @@ function useSmoke(s) {
   big(s, "透明化!", COL.purple, 36)
   return true
 }
-// 空中 + 壁際のときだけ、ジャンプ入力を 1 回受け付けられるようにする
-function tickNinja(s) {
-  const st = call("getBlockCoordinatesPlayerStandingOn", s.id)
-  if (st && st.length) { s.airTicks = 0; s.airUsed = 0; s.wall = null } else {
-    s.airTicks += 2
-    if (tickN % 4 === 0) s.lookDir = look(s)
-    s.wall = findWall(s)
-  }
-  opt(s, "airJumpCount", s.airTicks ? s.airUsed + (s.wall && s.airUsed < CFG.wallKicks ? 1 : 0) : 0)
-}
-function ninjaJump(s) {
-  if (s.airTicks < 3) return
-  s.airUsed++
-  const n = findWall(s)
-  if (n && s.airUsed <= CFG.wallKicks && now() - s.kickAt > 350) { s.lookDir = look(s); wallKick(s, n) }
-}
-
 // --- テレポーター ---
 function useBlink(s, d) {
   let to = null
-  for (let r = 5; r >= 1.5 && !to; r -= 0.5) {
+  for (let r = 7; r >= 1.5 && !to; r -= 0.5) {
     for (const up of [0, 0.5, 1]) {
       const p = [s.pos[0] + d[0] * r, s.pos[1] + d[1] * r + up, s.pos[2] + d[2] * r]
       if (up && d[1] > 0.3) break
@@ -1360,7 +1431,7 @@ function useBlink(s, d) {
   soundAt(from, "warperPhase1", 0.8, 1.3)
   teleport(s, to)
   const f = flat(d)
-  call("setVelocity", s.id, f[0] * 7, 3, f[2] * 7)
+  fling(s, [f[0] * 13, 4, f[2] * 13], 0, 350)
   ring(to, 0.7, [220, 170, 255], "glint")
   beam(to, [210, 150, 255], 30, 2)
   trail(s, 250, "soul_0", [190, 120, 255])
@@ -1452,7 +1523,8 @@ function useTimeStop(s) {
 
 // --- ブラスター ---
 function useRocket(s, d) {
-  fling(s, [-d[0] * 13, 16 + Math.max(0, -d[1]) * 3, -d[2] * 13], 1, 500)
+  const f = flat(d)
+  fling(s, [f[0] * 17, 16.5 + Math.max(0, d[1]) * 3, f[2] * 17], 1, 600)
   preset("orangeFirecrackerLarge", s.pos)
   preset("redFirecrackerLarge", s.pos)
   preset("stomp", s.pos, 1.5)
@@ -1517,7 +1589,7 @@ function bounce(s) {
   if (now() - s.bouncedAt < 400 || s.role === "frozen" || s.hold) return
   s.bouncedAt = now()
   const v = call("getVelocity", s.id) || [0, 0, 0]
-  fling(s, [v[0], 18, v[2]], 1)
+  fling(s, [v[0] * 1.2, 19, v[2] * 1.2], 1, 500)
   preset("jumpBoostInner", s.pos)
   preset("greenFirecrackerSmall", s.pos)
   ring(s.pos, 0.7, [90, 255, 150], "glint", 0.5)
@@ -1680,19 +1752,18 @@ function startMatch(key, stageKey) {
 function armKit(s, key) {
   if (s.practice && key) {
     s.flingId++
-    Object.assign(s, { mKit: key, cd: { main: 0, sub: 0 }, cooling: { main: false, sub: false }, buffer: "", hookUntil: 0, hist: [], airUsed: 0, boostUntil: 0, invisUntil: 0, trail: null })
+    Object.assign(s, { mKit: key, cd: { main: 0, sub: 0 }, cooling: { main: false, sub: false }, buffer: "", hookUntil: 0, hist: [], boostUntil: 0, invisUntil: 0, surgeUntil: 0, trail: null }, freshAir())
   }
   const kit = KITS[s.mKit]
   opt(s, "fallDamage", !kit.noFall)
-  opt(s, "airJumpCount", kit.airJump || 0)
+  opt(s, "airJumpCount", 0)
   opt(s, "crosshairText", "")
   opt(s, "customButtons", [
     { id: "main", icon: kit.main.item, keycode: "KeyR", description: kit.main.name },
     { id: "sub", icon: kit.sub.item, keycode: "KeyF", description: kit.sub.name },
   ])
   call("clearInventory", s.id)
-  giveAbilityItem(s, "main")
-  giveAbilityItem(s, "sub")
+  giveSkillItem(s)
   call("setSelectedInventorySlotI", s.id, 0)
 }
 function readyBody(s) {
@@ -1705,7 +1776,7 @@ function readyBody(s) {
 function enterArena(s, spot, top) {
   readyBody(s)
   armKit(s)
-  opt(s, "highlightedHotbarSlots", [0, 1])
+  opt(s, "highlightedHotbarSlots", [0])
   const p = ap(spot[0], spot[1], spot[2])
   holdAt(s, p)
   // 外周にいる人は中央を、タワーの上にいる人は外側を見下ろす
@@ -1725,7 +1796,10 @@ function beginPlay() {
     big(s, "START!", COL.gold, 64, 1000)
     sound(s, "game_start_countdown_final", 0.9, 1)
     const r = ROLES[s.role]
-    laterFor(s, 700, () => small(s, M.solo ? "右クリックで能力を試そう" : r.goal, r.color))
+    laterFor(s, 700, () => small(s, r.goal || "能力を試そう", r.color))
+    const kit = KITS[s.mKit]
+    laterFor(s, 1900, () => small(s, "空中でもう一度ジャンプ: " + kit.main.name, kit.color))
+    laterFor(s, 3100, () => small(s, "右クリック: " + kit.sub.name, kit.color))
     laterFor(s, 6000, () => opt(s, "highlightedHotbarSlots", []))
   }
 }
@@ -2000,12 +2074,12 @@ function enterPractice(s, key) {
   holdAt(s, at(ROOM.at, ROOM.spawn[0] - 2 + (all().indexOf(s) % 5), ROOM.spawn[1], ROOM.spawn[2]), true)
   call("setCameraDirection", s.id, [0, 0, -1])
   big(s, "練習部屋", COL.green, 48, 1500)
-  say(s, "人形を相手に能力を試せます。Kitは持っていない物も選べます。試合が始まると自動で移動します。", COL.gray)
+  say(s, "空中でもう一度ジャンプすると移動技、右クリックでスキルが出ます。Kitは持っていない物も選べます。試合が始まると自動で移動します。", COL.gray)
 }
-// ホットバー 3 番と 4 番、ショップの表示を今の Kit に合わせる
+// ホットバー 2 番と 3 番、ショップの表示を今の Kit に合わせる
 function practiceTools(s) {
-  call("setItemSlot", s.id, 2, "Gold Coin", null, { customDisplayName: "Kitを変える", customDescription: "右クリックで開く" })
-  call("setItemSlot", s.id, 3, "Red Concrete", null, { customDisplayName: "ロビーへ戻る", customDescription: "右クリックで戻る" })
+  call("setItemSlot", s.id, 1, "Gold Coin", null, { customDisplayName: "Kitを変える", customDescription: "右クリックで開く" })
+  call("setItemSlot", s.id, 2, "Red Concrete", null, { customDisplayName: "ロビーへ戻る", customDescription: "右クリックで戻る" })
   refreshPracticeShop(s)
   applyLook(s)
   s.hudDirty = true
@@ -2646,9 +2720,9 @@ function rightClick(id, target) {
   const s = P[id]
   if (!s) return
   const slot = call("getSelectedInventorySlotI", id)
-  if (s.practice && slot === 2) return openShop(s, "practice")
-  if (s.practice && slot === 3) return enterLobby(s)
-  if (s.inMatch || s.practice) return useAbility(s, slot === 1 ? "sub" : "main")
+  if (s.practice && slot === 1) return openShop(s, "practice")
+  if (s.practice && slot === 2) return enterLobby(s)
+  if (s.inMatch || s.practice) return useSkill(s)
   if (!mapReady) return
   const k = (target && NPCS.filter((n) => npcIds[n.key] === target)[0]) || LOBBY_ITEMS[slot]
   if (!k) return
@@ -2658,10 +2732,14 @@ function rightClick(id, target) {
 onPlayerAltAction = (id, x, y, z, block, target) => { guard("alt", () => rightClick(id, target)) }
 onPlayerClick = (id, wasAlt, x, y, z, block, target) => { if (wasAlt) guard("click", () => rightClick(id, target)) }
 onPlayerPressedButton = (id, button) => {
-  guard("button", () => { if (playing(P[id]) && (button === "main" || button === "sub")) useAbility(P[id], button) })
+  guard("button", () => { 
+    if (!playing(P[id])) return
+    if (button === "main") moveButton(P[id])
+    if (button === "sub") useSkill(P[id])
+  })
 }
 onPlayerJump = (id) => {
-  guard("jump", () => { const s = P[id]; if (playing(s) && s.mKit === "ninja" && s.role !== "frozen" && !s.hold) ninjaJump(s) })
+  guard("jump", () => { if (P[id]) onJump(P[id]) })
 }
 onBlockStandStart = (id, x, y, z, block) => {
   if (block !== "Block of Emerald") return

@@ -56,6 +56,9 @@ const st = (s, id, expr) => s.eval(`P["${id}"].${expr}`)
 const role = (s, r) => Object.keys(s.players).filter((id) => st(s, id, "role") === r)
 const put = (s, id, x, y, z) => { s.players[id].pos = [x, 120 + y, z]; s.players[id].vel = [0, 0, 0]; s.eval(`P["${id}"].pos = [${x}, ${120 + y}, ${z}]`) }
 const near = (s, a, b) => { const p = s.players[b].pos; put(s, a, p[0] + 0.7, p[1] - 120, p[2]) }
+// slot 0 = 空中ジャンプの移動技、1 = 右クリックのスキル
+const act = (s, id, slot) => (slot ? s.use(id, 0) : s.airJump(id))
+const RUN = 1.3   // CFG.runSpeed
 // 全員を離れた場所に置く (近距離判定で勝手にタッチが起きないように)
 const spread = (s, ids) => ids.forEach((id, i) => put(s, id, 2.5 + (i % 6) * 6.5, 0, i < 6 ? 3.5 : 36.5))
 const aim = (s, id, d) => { const n = Math.hypot(...d); s.players[id].dir = d.map((v) => v / n) }
@@ -300,7 +303,7 @@ function room(kit, n = 1, o) {
   s.secs(2)
   const base = [...s.eval("at(ROOM.at, 0, 0, 0)")]
   const go = (x, y, z) => put(s, me, base[0] + x, base[1] + y - 120, base[2] + z)
-  const use = (slot, d) => { aim(s, me, d); s.eval(`P["${me}"].cd = { main: 0, sub: 0 }; P["${me}"].lastAlt = 0`); s.use(me, slot) }
+  const use = (slot, d) => { aim(s, me, d); s.eval(`P["${me}"].cd = { main: 0, sub: 0 }; P["${me}"].lastAlt = 0`); act(s, me, slot) }
   return { s, ids, me, base, go, use, p: s.players[me], local: () => s.players[me].pos.map((v, i) => v - base[i]) }
 }
 const dummy = (s, i) => s.eval("dummies")[i]
@@ -316,20 +319,20 @@ test("練習部屋: 入り方・表示・持っていないKit・出口", () => 
   assert.match(p.text.RightInfoText, /練習部屋/)
   assert.match(p.tag, /\[練習\]/)
   assert.strictEqual(s.eval("dummies.length"), 3)
-  assert.strictEqual(p.inv[0].item, "Copper Wire")
+  assert.strictEqual(p.inv[0].item, "Cotton")
   // 持っていない Kit をショップから試せる。所持と装備は変わらない
-  s.use(me, 2)
+  s.use(me, 1)
   assert.strictEqual(p.opened, "practice")
   s.cb("onPlayerBoughtShopItem", me, "practice", "engineer", {})
   assert.strictEqual(st(s, me, "mKit"), "engineer")
-  assert.ok(p.shop.practice.engineer.isSelected && p.inv[2] && p.inv[3])
+  assert.ok(p.shop.practice.engineer.isSelected && p.inv[1] && p.inv[2])
   assert.strictEqual(st(s, me, "kit"), "spider")
   assert.ok(!st(s, me, "kits").includes("engineer"))
   // 装備の変更はその場で反映される
   s.say(me, "!kit spider")
-  assert.ok(st(s, me, "mKit") === "spider" && p.inv[0].item === "Copper Wire" && p.inv[3])
+  assert.ok(st(s, me, "mKit") === "spider" && p.inv[0].item === "Cotton" && p.inv[2])
   s.secs(0.5)
-  s.use(me, 3)
+  s.use(me, 2)
   s.secs(2)
   assert.strictEqual(st(s, me, "practice"), false)
   assert.ok(p.inv[0].item === "Gold Coin" && p.inv[4].item === "Iron Sword" && Math.abs(p.pos[0] - 53) < 3, String(p.pos))
@@ -361,8 +364,10 @@ test("練習部屋: 8つのKitの能力が人形と足場に効き、すぐ使�
       const d = kit === "teleporter" && slot ? [-2, -0.1, -3] : kit === "spider" && !slot ? [8.5, 6.5, -4] : [0.1, 0.2, -1]
       const from = local()
       use(slot, d)
-      assert.ok(st(s, me, "cd")[key] > s.t, kit + " " + key + " が使えない")
-      assert.ok(st(s, me, "cd")[key] - s.t <= 1000, "クールタイムが長い")
+      if (slot || s.eval(`KITS.${kit}.main.cd`)) {
+        assert.ok(st(s, me, "cd")[key] > s.t, kit + " " + key + " が使えない")
+        assert.ok(st(s, me, "cd")[key] - s.t <= 1000, "クールタイムが長い")
+      } else assert.ok(st(s, me, "surgeUntil") > s.t, kit + " の移動技が出ない")
       if (kit === "spider" && slot) assert.ok(dummy(s, 0).slowUntil > s.t)
       if (kit === "chrono" && slot) assert.ok(dummy(s, 0).slowUntil > s.t)
       if (kit === "blaster" && slot) assert.ok(dummy(s, 0).vel)
@@ -386,10 +391,10 @@ test("練習部屋: タッチの練習・歩く人形・壁キック", () => {
   const x = dummy(s, 2).pos[0]
   s.secs(1)
   assert.ok(Math.abs(dummy(s, 2).pos[0] - x) > 0.5, "動く人形が動かない")
-  s.eval(`P["${me}"].cd.main = now() + 900; P["${me}"].cooling.main = true`)
+  s.eval(`P["${me}"].cd.sub = now() + 900; P["${me}"].cooling.sub = true`)
   go(10.6, 0, 11.5)
   s.step(2)
-  assert.ok(s.flew(me, /^タッチ!$/) && s.flew(me, /能力リセット/))
+  assert.ok(s.flew(me, /^タッチ!$/) && s.flew(me, /スキル短縮/))
   assert.strictEqual(st(s, me, "tags"), 0)
   assert.strictEqual(st(s, me, "coins"), 0)
   clean(s)
@@ -423,7 +428,7 @@ test("練習部屋: 待機人数に入り、試合が始まると移動。試合
   s.secs(2)
   assert.match(s.players[late].text.RightInfoText, /次の試合から参加/)
   s.hit(late, ids[0]); s.hit(ids[0], late)
-  s.use(late, 1)
+  s.use(late, 0)
   assert.strictEqual(s.eval("temps.length"), 1)
   s.say(ids[0], "!stop")
   assert.strictEqual(s.players[ids[0]].opts.creative, true)
@@ -491,8 +496,8 @@ test("開始時: 鬼の人数・役割・移動停止・アイテム・速度・
     assert.ok(!s.players[r].effects.Speed)
     assert.ok(s.players[o].arrows.target && !s.players[r].arrows.target)
     assert.match(s.players[o].tag, /\[鬼\]/)
-    assert.strictEqual(s.players[o].inv[0].item, "Copper Wire")
-    assert.strictEqual(s.players[o].inv[1].item, "Cotton")
+    assert.strictEqual(s.players[o].inv[0].item, "Cotton")
+    assert.ok(!s.players[o].inv[1])
     assert.match(s.players[o].text.RightInfoText, /役割 {2}鬼/)
     clean(s)
   }
@@ -600,7 +605,7 @@ test("氷鬼: 氷漬け・移動不可・救出・全員凍結で鬼の勝ち", 
   s.step(2)
   assert.strictEqual(st(s, a, "role"), "runner")
   assert.strictEqual(st(s, b, "coins"), before + 10)
-  assert.ok(!s.players[a].nodes.TorsoNode && s.players[a].opts.speedMultiplier === 1 && s.players[a].opts.cameraTint === null)
+  assert.ok(!s.players[a].nodes.TorsoNode && s.players[a].opts.speedMultiplier === RUN && s.players[a].opts.cameraTint === null)
   s.hit(o, a)
   assert.strictEqual(st(s, a, "role"), "runner", "復活直後は1秒守られる")
   s.secs(1.1)
@@ -703,7 +708,7 @@ function ability(kit, slot, at, dir, o = {}) {
   s.step(3)
   if (o.before) o.before(s, me, others)
   const from = s.players[me].pos.slice()
-  s.use(me, slot)
+  act(s, me, slot)
   return { s, me, others, from, p: s.players[me] }
 }
 const cd = (s, me, slot) => (st(s, me, "cd")[slot] - s.t) / 1000
@@ -711,13 +716,11 @@ const cd = (s, me, slot) => (st(s, me, "cd")[slot] - s.t) / 1000
 test("スパイダー: フックで足場の上・柱・天井へ飛び、クールタイムを表示", () => {
   // 地上からタワー1階の縁
   let r = ability("spider", 0, [5.5, 0, 25.5], [1, 0.4, 0])
-  assert.ok(Math.abs(cd(r.s, r.me, "main") - 3.5) < 0.01)
+  assert.ok(Math.abs(cd(r.s, r.me, "main") - 1.8) < 0.06)
   assert.ok(Object.values(r.s.meshes).some((m) => m.type === "Box"), "ワイヤーが無い")
   r.s.secs(1.6)
   assert.ok(r.p.pos[1] >= 125 && r.p.pos[0] > 12, "縁に乗れない " + r.p.pos)
   assert.ok(!Object.values(r.s.meshes).some((m) => m.type === "Box"), "ワイヤーが残る")
-  r.s.use(r.me, 0)
-  assert.ok(r.s.flew(r.me, /あと \d\.\d秒/))
   clean(r.s)
   // 遠くの柱の上
   r = ability("spider", 0, [2.5, 0, 14.5], [6.5, 16, -4.5])
@@ -740,10 +743,10 @@ test("スパイダー: ウェブは6ブロック以内の敵だけを2.5秒遅�
   r = ability("spider", 1, [20.5, 0, 3.5], [0, 0, 1], { before: (s, me, ot) => ot.forEach((o, i) => put(s, o, 20.5 + (i ? -4 : 4), 0, 3.5)) })
   const oni = role(r.s, "oni")[0], ally = role(r.s, "runner").filter((i) => i !== r.me)[0]
   r.s.step(2)
-  assert.ok(r.p.opts.speedMultiplier === 1 && r.s.players[oni].opts.speedMultiplier <= 0.31 && r.s.players[ally].opts.speedMultiplier === 1)
+  assert.ok(r.p.opts.speedMultiplier === RUN && r.s.players[oni].opts.speedMultiplier <= 0.31 * RUN && r.s.players[ally].opts.speedMultiplier === RUN)
   assert.ok(r.s.players[oni].effects.Slowness)
   r.s.secs(2.6)
-  assert.ok(r.s.players[oni].opts.speedMultiplier === 1 && !r.s.players[oni].effects.Slowness)
+  assert.ok(r.s.players[oni].opts.speedMultiplier === RUN && !r.s.players[oni].effects.Slowness)
   clean(r.s)
 })
 
@@ -752,24 +755,35 @@ test("ランナー: ダッシュの距離・空中・加速", () => {
   r.s.secs(0.8)
   const d = r.p.pos[0] - r.from[0]
   console.log("    エアダッシュの移動距離:", d.toFixed(1))
-  assert.ok(d > 6 && d < 14)
+  assert.ok(d > 8 && d < 20)
   r = ability("runner", 1, [3.5, 0, 36.5], [1, 0, 0])
   r.s.step()
-  assert.ok(r.p.opts.speedMultiplier > 1.5 && r.p.effects.Speed)
+  assert.ok(r.p.opts.speedMultiplier > 1.5 * RUN && r.p.effects.Speed)
   r.s.secs(4.1)
-  assert.ok(Math.abs(r.p.opts.speedMultiplier - 1.06) < 0.001 && !r.p.effects.Speed)
+  assert.ok(Math.abs(r.p.opts.speedMultiplier - 1.06 * RUN) < 0.001 && !r.p.effects.Speed)
   clean(r.s)
 })
 
-test("ジャンパー: 2段ジャンプの設定・小ジャンプ・特大ジャンプ", () => {
+test("ジャンパー: 待ち時間なしの3段ジャンプ・特大ジャンプ", () => {
   let r = ability("jumper", 0, [3.5, 0, 36.5], [1, 0, 0])
-  assert.strictEqual(r.p.opts.airJumpCount, 1)
+  assert.strictEqual(st(r.s, r.me, "airMoves"), 1)
+  r.s.step(4); r.s.tapJump(r.me)
+  assert.strictEqual(st(r.s, r.me, "airMoves"), 2)
+  assert.strictEqual(r.p.opts.airJumpCount, 2)   // もう使い切った
+  r.s.step(4)
+  const vy = r.p.vel[1]
+  r.s.tapJump(r.me)
+  assert.ok(r.p.vel[1] < vy, "4段目が出た")
+  r.s.until(() => r.p.ground, 5, "着地")
+  r.s.step(2)
+  r.s.airJump(r.me)
+  assert.strictEqual(st(r.s, r.me, "airMoves"), 1, "着地してすぐ使えない")
   assert.strictEqual(r.p.opts.fallDamage, false)
   r = ability("jumper", 1, [20.5, 0, 9.5], [0, 1, 0])
   let top = 0
   for (let i = 0; i < 40; i++) { r.s.step(); top = Math.max(top, r.p.pos[1] - 120) }
   console.log("    スーパージャンプの高さ:", top.toFixed(1))
-  assert.ok(top > 8 && top < 13)
+  assert.ok(top > 9 && top < 16)
   r.s.secs(6)
   assert.strictEqual(r.p.hp, 100)
   clean(r.s)
@@ -783,7 +797,7 @@ test("ニンジャ: 平地ステップ・壁キック (能力とジャンプ)・
   r = ability("ninja", 1, [18.6, 0, 7.5], [-1, 0, 0])
   assert.ok(r.p.effects.Invisible === undefined)
   r.s.step()
-  assert.ok(r.p.effects.Invisible && r.p.opts.speedMultiplier > 1.3)
+  assert.ok(r.p.effects.Invisible && r.p.opts.speedMultiplier > 1.3 * RUN)
   assert.strictEqual(r.p.tag, "")
   r.s.secs(3.1)
   assert.ok(!r.p.effects.Invisible && r.p.tag !== "")
@@ -793,7 +807,10 @@ test("ニンジャ: 平地ステップ・壁キック (能力とジャンプ)・
   assert.ok(top > 5, "壁キックで登れない " + top)
   clean(r.s)
   // 空中 + 壁際で通常能力
-  r = ability("ninja", 0, [16.4, 4, 7.5], [1, 0, 0], { before: (s, me) => { put(s, me, 16.4, 5, 7.5); s.step(4) } })
+  r = ability("ninja", 1, [16.4, 4, 7.5], [1, 0, 0])
+  put(r.s, r.me, 16.4, 5, 7.5); r.s.step(4)
+  r.from = r.p.pos.slice()
+  r.s.tapJump(r.me)
   r.s.step(6)
   assert.ok(r.p.pos[0] < r.from[0] - 1 && r.p.pos[1] > r.from[1] + 0.5, "壁の反対 + 上へ飛ばない")
   clean(r.s)
@@ -801,7 +818,7 @@ test("ニンジャ: 平地ステップ・壁キック (能力とジャンプ)・
 
 test("テレポーター: ブリンクは壁に埋まらず外にも出ない・スワップ", () => {
   let r = ability("teleporter", 0, [3.5, 0, 36.5], [1, 0, 0])
-  assert.ok(Math.abs(r.p.pos[0] - r.from[0] - 5) < 0.01)
+  assert.ok(r.p.pos[0] - r.from[0] > 6.5 && r.p.pos[0] - r.from[0] < 8.5, "ブリンク " + r.p.pos)
   const { s, me, p } = r
   let n = 0
   for (let i = 0; i < 400; i++) {
@@ -809,8 +826,7 @@ test("テレポーター: ブリンクは壁に埋まらず外にも出ない・
     if (!s.free([at[0], 120 + at[1], at[2]])) continue
     put(s, me, ...at)
     aim(s, me, [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5])
-    s.eval(`P["${me}"].cd.main = 0; P["${me}"].lastAlt = 0`)
-    s.use(me, 0)
+    s.eval(`fire(P["${me}"], "main")`)
     assert.ok(s.free(p.pos) && s.eval(`inArena([${p.pos}], 0)`), "埋まった " + p.pos)
     n++
   }
@@ -830,26 +846,26 @@ test("クロノ: 3秒前の位置へ戻る・タイムストップ", () => {
   s.players[me].move = [1, 0]
   s.secs(5)
   const h = s.players[me].pos.slice()
-  s.use(me, 0)
+  act(s, me, 0)
   const back = h[0] - s.players[me].pos[0]
   s.players[me].move = [0, 0]
   assert.ok(back > 6 || s.players[me].pos[0] < h[0], "戻らない " + back)
-  assert.ok(Math.abs(cd(s, me, "main") - 6) < 0.01)
+  assert.ok(Math.abs(cd(s, me, "main") - 5) < 0.06)
   s.step(5)
   const p = s.players[me].pos
   put(s, oni, p[0] + 4, p[1] - 120, p[2])
   s.step()
-  s.use(me, 1)
+  act(s, me, 1)
   s.step()
-  assert.ok(s.players[oni].opts.speedMultiplier <= 0.41)
+  assert.ok(s.players[oni].opts.speedMultiplier <= 0.41 * RUN)
   clean(s)
 })
 
 test("ブラスター: ロケットジャンプ・衝撃波", () => {
-  let r = ability("blaster", 0, [30.5, 0, 36.5], [1, -0.5, 0])
+  let r = ability("blaster", 0, [10.5, 0, 36.5], [1, -0.5, 0])
   let top = 0
   for (let i = 0; i < 30; i++) { r.s.step(); top = Math.max(top, r.p.pos[1] - 120) }
-  assert.ok(top > 5 && r.p.pos[0] < r.from[0] - 3, "視線と逆の上へ飛ばない " + top)
+  assert.ok(top > 5 && r.p.pos[0] > r.from[0] + 5, "前の上空へ飛ばない " + top)
   assert.strictEqual(r.p.opts.fallDamage, true)
   r = ability("blaster", 1, [20.5, 0, 36.5], [1, 0, 0], { before: (s, me, ot) => { put(s, ot[0], 23.5, 0, 36.5); put(s, ot[1], 17.5, 0, 36.5) } })
   let up = 0
@@ -877,16 +893,16 @@ test("エンジニア: バウンスパッドは空気だけに置き5秒で消�
   r = ability("engineer", 1, [10.5, 0, 36.5], [1, 0, 0])
   assert.strictEqual(r.s.block(10, 120, 36), "Yellow Carpet")
   r.s.step(2)
-  assert.ok(r.p.opts.speedMultiplier >= 1.4)
+  assert.ok(r.p.opts.speedMultiplier >= 1.4 * RUN)
   const oni = role(r.s, "oni")[0], ally = role(r.s, "runner").filter((i) => i !== r.me)[0]
   put(r.s, r.me, 20.5, 0, 36.5)
   put(r.s, ally, 10.5, 0, 36.5)
   r.s.step(2)
-  assert.ok(r.s.players[ally].opts.speedMultiplier >= 1.4)
+  assert.ok(r.s.players[ally].opts.speedMultiplier >= 1.4 * RUN)
   put(r.s, ally, 30.5, 0, 36.5)
   put(r.s, oni, 10.5, 0, 36.5)
   r.s.step(2)
-  assert.strictEqual(r.s.players[oni].opts.speedMultiplier, 1)
+  assert.strictEqual(r.s.players[oni].opts.speedMultiplier, RUN)
   // 試合が終わったら、時間前でも片付く
   r.s.say("p1", "!stop")
   const w = world().world
@@ -896,7 +912,7 @@ test("エンジニア: バウンスパッドは空気だけに置き5秒で消�
 })
 
 test("能力: 押しっぱなしで連打表示しない・ボタン・落下", () => {
-  const { s, ids } = match(2, "infection", { kit: "blaster" })
+  const { s, ids } = match(2, "infection", { kit: "runner" })
   spread(s, ids)
   const me = role(s, "runner")[0]
   put(s, me, 30.5, 0, 36.5)
@@ -906,8 +922,14 @@ test("能力: 押しっぱなしで連打表示しない・ボタン・落下", 
   for (let i = 0; i < 20; i++) { s.step(); s.use(me, 0) }
   assert.strictEqual(s.fly.slice(n).filter((f) => f[0] === me && /あと/.test(f[1])).length, 0)
   s.secs(1)
-  s.cb("onPlayerPressedButton", me, "main")
+  s.cb("onPlayerPressedButton", me, "sub")
   assert.ok(s.fly.slice(n).some((f) => f[0] === me && /あと/.test(f[1])))
+  // 移動技のボタン: 地上では案内だけ、空中なら出る
+  s.cb("onPlayerPressedButton", me, "main")
+  assert.ok(s.flew(me, /空中でもう一度ジャンプ!/) && st(s, me, "airMoves") === 0)
+  s.tapJump(me); s.step(3)
+  s.cb("onPlayerPressedButton", me, "main")
+  assert.strictEqual(st(s, me, "airMoves"), 1)
   s.secs(3)
   s.players[me].hp = 5
   put(s, me, 20.5, 15, 3.5)
@@ -918,19 +940,18 @@ test("能力: 押しっぱなしで連打表示しない・ボタン・落下", 
 })
 
 test("操作感: 先行入力・タッチで能力リセット", () => {
-  const { s, me, p } = ability("runner", 0, [3.5, 0, 36.5], [1, 0, 0])
-  const first = st(s, me, "cd").main
-  s.t += 0
+  const { s, me, p } = ability("runner", 1, [3.5, 0, 36.5], [1, 0, 0])
+  const first = st(s, me, "cd").sub
   while (first - s.t > 200) s.step()
   put(s, me, 3.5, 0, 36.5)
   s.step(1)
   s.use(me, 0)
-  assert.strictEqual(st(s, me, "buffer"), "main")
+  assert.strictEqual(st(s, me, "buffer"), "sub")
   assert.ok(!s.fly.some((f) => f[0] === me && /あと/.test(f[1])), "先行入力なのに待ち時間を出した")
   s.step(5)
-  assert.ok(st(s, me, "cd").main > first && p.pos[0] > 4, "先行入力が発動しない")
+  assert.ok(st(s, me, "cd").sub > first, "先行入力が発動しない")
   assert.strictEqual(st(s, me, "buffer"), "")
-  assert.ok(p.opts.airAccScale > 1)
+  assert.ok(p.opts.airAccScale > 1 && p.opts.airFrictionScale < 1 && p.opts.jumpAmount > 8 && p.opts.speedMultiplier >= RUN)
   clean(s)
   const m = match(4, "infection")
   spread(m.s, m.ids)
@@ -966,18 +987,55 @@ test("操作感: フックの狙い補助・照準の表示・途中で切り離
   s.eval(`P["${me}"].cd.main = 0; P["${me}"].hookUntil = 0; P["${me}"].lastAlt = 0`)
   s.step(4)
   assert.match(JSON.stringify(p.opts.crosshairText), /フック/)
-  s.use(me, 0)
+  act(s, me, 0)
+  assert.ok(st(s, me, "hookUntil") > s.t)
   s.step(5)
   assert.strictEqual(p.opts.crosshairText, "")
   // 途中でもう一度押すと上へ跳ね、元の着地点へは引っ張られない
   const y = p.pos[1]
-  s.use(me, 0)
+  s.tapJump(me)
   assert.ok(p.vel[1] >= 9 && st(s, me, "hookUntil") === 0)
   s.step(4)
   assert.ok(p.pos[1] > y + 1)
   assert.ok(!Object.values(s.meshes).some((m) => m.type === "Box" && m.lost))
   s.secs(2)
   clean(s)
+})
+
+test("操作感: 地上のジャンプでは技が出ない・通知の遅れや欠けに強い・使い切ったら普通の空中ジャンプも出ない", () => {
+  for (const kit of ["spider", "runner", "jumper", "ninja", "teleporter", "chrono", "blaster", "engineer"]) {
+    const { s, me, p } = ability(kit, 1, [10.5, 0, 36.5], [1, 0.3, 0], { before: (s, me) => s.secs(3) })
+    s.until(() => p.ground, 5, "着地"); s.step(3)
+    const n = () => st(s, me, "airMoves")
+    s.tapJump(me); s.step(2)
+    assert.strictEqual(n(), 0, kit + " 地上のジャンプで技が出た")
+    s.until(() => p.ground, 5, "着地"); s.step(3)
+    // 通知が届いたときには、もう 0.5 ブロック浮いている
+    put(s, me, p.pos[0], p.pos[1] - 120 + 0.5, p.pos[2])
+    p.ground = false
+    s.cb("onPlayerJump", me)
+    assert.strictEqual(n(), 0, kit + " 遅れた通知で技が出た")
+    clean(s)
+  }
+  // 空中ジャンプの通知が来なくても、速度の変化で気づく
+  let r = ability("runner", 1, [3.5, 0, 36.5], [1, 0, 0])
+  r.s.noAirJumpEvent = true
+  r.s.airJump(r.me); r.s.step(2)
+  assert.strictEqual(st(r.s, r.me, "airMoves"), 1, "予備の判定が働かない")
+  // 1回使ったら、着地するまで空中ジャンプできない
+  r.s.step(4)
+  const vy = r.p.vel[1]
+  r.s.tapJump(r.me)
+  assert.ok(r.p.vel[1] < vy && st(r.s, r.me, "airMoves") === 1)
+  clean(r.s)
+  // 届かないフックを連打しても浮き続けられない
+  r = ability("spider", 1, [20.5, 0, 36.5], [1, 0, 0])
+  r.s.eval("findHook = () => null")
+  let top = 0
+  for (let i = 0; i < 100; i++) { r.p.jump = i % 2 === 0; r.s.step(); top = Math.max(top, r.p.pos[1] - 120) }
+  assert.ok(top < 5, "空振りで浮いた " + top)
+  // 右クリックは、どの場所を持っていてもスキルだけ。移動技は出ない
+  assert.strictEqual(st(r.s, r.me, "cd").main, 0)
 })
 
 test("操作感: 高速ですれ違ってもタッチになる・遠ければならない", () => {
@@ -1215,7 +1273,7 @@ test("通し: 8人の自動プレイで4モードを3ステージ", () => {
   const { s, ids } = lobby(8)
   const kits = s.eval("KIT_KEYS")
   ids.forEach((id, i) => s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${kits[i]}"`))
-  const uses = {}
+  s.eval("var uses = {}, fire0 = fire; fire = (s, slot, q) => { const ok = fire0(s, slot, q); if (ok) uses[s.mKit + slot] = (uses[s.mKit + slot] || 0) + 1; return ok }")
   s.bot = () => {
     if (s.eval("!M || M.phase !== 'play'")) return
     for (const id of Object.keys(s.players)) {
@@ -1232,7 +1290,7 @@ test("通し: 8人の自動プレイで4モードを3ステージ", () => {
         p.move = [p.dir[0], p.dir[2]]
       }
       p.jump = Math.random() < 0.3
-      if (Math.random() < 0.05) { const slot = Math.random() < 0.6 ? 0 : 1; const before = st(s, id, "cd")[slot ? "sub" : "main"]; s.use(id, slot); if (st(s, id, "cd")[slot ? "sub" : "main"] !== before) { const k = st(s, id, "mKit") + slot; uses[k] = (uses[k] || 0) + 1 } }
+      if (Math.random() < 0.03) s.use(id, 0)
       assert.ok(s.eval(`inArena([${p.pos}], -0.01)`), "脱走 " + s.eval("stage.name") + " " + p.pos)
     }
   }
@@ -1251,6 +1309,7 @@ test("通し: 8人の自動プレイで4モードを3ステージ", () => {
   assert.strictEqual(ends, 12)
   assert.ok(Object.values(s.meshes).every((m) => s.eval("NPCS").some((n) => n.name === m.name)), "残像やワイヤーが残った")
   assert.ok(ids.every((id) => st(s, id, "st.games") === 12))
+  const uses = s.eval("uses")
   assert.strictEqual(Object.keys(uses).length, 16, "使われた能力 " + JSON.stringify(uses))
   console.log("    最大の引数:", s.maxArg, "バイト  使った API:", s.used.size, " タッチ合計:", ids.reduce((n, id) => n + st(s, id, "tags"), 0))
 })

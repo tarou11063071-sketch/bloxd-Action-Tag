@@ -203,6 +203,19 @@ class Sim {
   leave(id) { this.cb("onPlayerLeave", id); delete this.players[id] }
   say(id, m) { return this.cb("onPlayerChat", id, m) }
   use(id, slot) { this.players[id].slot = slot; this.cb("onPlayerAltAction", id, undefined, undefined, undefined, "Air", null) }
+  // 地面からジャンプし、空中でもう一度ジャンプする
+  airJump(id) {
+    const p = this.players[id]
+    p.jump = false; this.step()
+    p.jump = true; this.step(); p.jump = false; this.step(4)
+    p.jump = true; this.step(); p.jump = false
+  }
+  // いまの状態で 1 回だけジャンプを押す
+  tapJump(id) {
+    const p = this.players[id]
+    p.jump = false; this.step()
+    p.jump = true; this.step(); p.jump = false
+  }
   hit(a, b) { return this.cb("onPlayerDamagingOtherPlayer", a, b, 5, "Air", "torso", this.players[a].dbId) }
 
   free(p) {
@@ -217,7 +230,7 @@ class Sim {
     const wasGround = p.ground
     if (p.jump && mul > 0.01) {
       if (p.ground) { p.vel[1] = o.jumpAmount || 8; p.ground = false; p.airJumps = 0; this.cb("onPlayerJump", p.id) } else if (p.airJumps < (o.airJumpCount || 0) && !p.jumpHeld) {
-        p.airJumps++; p.vel[1] = o.jumpAmount || 8; this.cb("onPlayerJump", p.id)
+        p.airJumps++; p.vel[1] = o.jumpAmount || 8; if (!this.noAirJumpEvent) this.cb("onPlayerJump", p.id)
       }
     }
     p.jumpHeld = p.jump
