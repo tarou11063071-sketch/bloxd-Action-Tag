@@ -19,6 +19,8 @@ const CFG = {
   box: { dx: 66, dy: 5, dz: 8 },      // クロスボックス (小)
   shaft: { dx: 43, dy: 0, dz: 33 },   // ツインシャフト (最小・縦長)
   practice: { dx: 66, dy: 5, dz: 34 }, // 練習部屋
+  // 天井の高さ (床から)。変更したら !buildmap をもう一度実行する。足場より低くはならない
+  ceiling: { tower: 34, box: 26, shaft: 38, practice: 26, lobby: 16 },
 
   // --- 進行 ---
   minPlayers: 2,
@@ -57,9 +59,9 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (d2d555ff6dbe)。直すときは index.js を変えて node build.js を実行する
-const LOBBY=22;const LOBBY_H=8;const MAP_VERSION=3;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",green:"#6dff8f",
-purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
+// ここから下は index.js を短くしたもの (f1c2b19ddd2b)。直すときは index.js を変えて node build.js を実行する
+const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=4;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
+green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
 ;hitFx(t.pos,"redFirecrackerLarge","horrorAccent1",.8,1.2);tellOthers([e,t],t.name+" が鬼になった",COL.red);if(!withRole("runner").length)this.oniWin()},timeUp(){
 endMatch(withRole("runner"),"逃走者の勝利!",COL.blue)},oniWin(){endMatch(withRole("oni").filter(e=>e.firstOni||e.mTags>0),"鬼の勝利!",COL.red)},left(){if(!withRole("runner").length)return this.oniWin()
@@ -83,27 +85,27 @@ color:COL.green,tag:"[練習] "},afk:{label:"休憩中",color:COL.dark,tag:"[休
 color:COL.blue,tag:"",goal:"鬼から逃げろ!"},frozen:{label:"氷漬け",color:COL.ice,tag:"[氷漬け] ",tint:"#7fdfff",goal:""},bomb:{label:"爆弾持ち (鬼)",color:COL.orange,tag:"[爆弾] ",tint:"#ff8a1f",
 hat:["Moonstone Explosive",.6],goal:"タッチして爆弾を渡せ!"},alive:{label:"逃走者",color:COL.blue,tag:"",goal:"爆弾持ちから逃げろ!"},crown:{label:"王冠",color:COL.gold,tag:"[王冠] ",tint:"#ffd34d",hat:["Block of Gold",.45],
 goal:"王冠を守り抜け!"},chaser:{label:"挑戦者",color:COL.white,tag:"",goal:"王冠を奪い取れ!"},spec:{label:"観戦",color:COL.dark,tag:""}};const FAST_ROLES={oni:true,bomb:true};const SURVIVE_ROLES={runner:true,alive:true}
-;const KITS={spider:{name:"スパイダー",price:0,color:COL.red,icon:"Copper Wire",passive:"落下ダメージ無効",noFall:true,main:{name:"スパイダー・フック",item:"Copper Wire",cd:1800,air:0,
-text:"見ている壁へ一気に飛ぶ (22ブロック)。飛行中にもう一度ジャンプで切り離し",use:useHook},sub:{name:"ウェブ・トラップ",item:"Cotton",cd:14e3,text:"周囲6ブロックの敵を2.5秒 強スロー",use:useWeb}},runner:{name:"ランナー",price:0,color:COL.green,
-icon:"Raw Voltite",passive:"移動が少し速い",speed:1.06,main:{name:"エアダッシュ",item:"Raw Voltite",cd:0,air:1,text:"見ている向きへ高速突進",use:useDash},sub:{name:"オーバードライブ",item:"Voltite Cell",cd:15e3,text:"4秒間 大幅に加速",
-use:useOverdrive}},jumper:{name:"ジャンパー",price:150,color:COL.green,icon:"Serpentite",passive:"落下ダメージ無効",noFall:true,main:{name:"ホップブースト",item:"Serpentite",cd:0,air:2,text:"前へ大きく跳ねる3段ジャンプ",use:useHop},
-sub:{name:"スーパージャンプ",item:"Serpentite Fragment",cd:1e4,text:"特大ジャンプ",use:useSuperJump}},ninja:{name:"ニンジャ",price:200,color:COL.purple,icon:"Iron Fragment",passive:"移動が少し速い",speed:1.05,main:{
-name:"壁キック / シャドウステップ",item:"Iron Fragment",cd:0,air:1,text:"壁際は壁キック (何度でも)、壁が無ければ高速ステップ",use:useStep},sub:{name:"煙玉",item:"Coal",cd:14e3,text:"3秒間 透明 + 加速",use:useSmoke}},teleporter:{name:"テレポーター",
-price:250,color:COL.purple,icon:"Moonstone",passive:"なし",main:{name:"ショート・ブリンク",item:"Moonstone",cd:2e3,air:0,text:"見ている向きへ7ブロック瞬間移動",use:useBlink},sub:{name:"スワップ",item:"Teleport Heart",cd:15e3,
-text:"見ている相手と位置を交換 (18ブロック)",use:useSwap}},chrono:{name:"クロノ",price:300,color:COL.gold,icon:"Gold Clock",passive:"なし",main:{name:"タイムリワインド",item:"Wood Clock",cd:5e3,air:0,text:"3秒前の自分の位置へ戻る",
-use:useRewind},sub:{name:"タイムストップ領域",item:"Gold Clock",cd:15e3,text:"周囲7ブロックの敵を2秒 スロー",use:useTimeStop}},blaster:{name:"ブラスター",price:250,color:COL.orange,icon:"Magmasteel",passive:"なし",main:{
-name:"ロケット・ジャンプ",item:"Magmasteel Fragment",cd:0,air:1,text:"爆風で前の上空へ飛ぶ",use:useRocket},sub:{name:"衝撃波",item:"Magmasteel",cd:12e3,text:"周囲6ブロックの相手を吹き飛ばす",use:useShockwave}},engineer:{name:"エンジニア",
-price:200,color:COL.blue,icon:"Machine Parts",passive:"なし",main:{name:"バウンスパッド",item:"Machine Parts",cd:0,air:1,text:"足元に5秒残るジャンプ台を出して跳ねる",use:usePad},sub:{name:"スピードゲート",item:"Motor",cd:12e3,
-text:"踏むと3秒加速する床を6秒設置",use:useGate}}};const mainRule=e=>e.cd?e.cd/1e3+"秒ごと":"着地するたび"+e.air+"回"
-;const kitText=e=>"空中でジャンプ: "+e.main.name+" ("+mainRule(e.main)+")\n"+e.main.text+"\n右クリック: "+e.sub.name+" ("+e.sub.cd/1e3+"秒)\n"+e.sub.text+"\n常時: "+e.passive;const KIT_KEYS=Object.keys(KITS)
-;const FREE_KITS=KIT_KEYS.filter(e=>KITS[e].price===0);const STAGES={tower:{name:"ネオンタワー",color:COL.blue,icon:"Cyan Concrete",text:"40x40 の広いステージ。3階建ての塔と太い柱。5人以上向き。",at:{},size:40,height:22,
-plan:towerPlan,players:[5,99],watch:[19.5,17,19.5],lead:[[19.5,15,18.5],[20.5,15,21.5],[18.5,15,21.5],[21.5,15,18.5]],
+;const KITS={spider:{name:"スパイダー",price:0,color:COL.red,icon:"Copper Wire",passive:"落下ダメージ無効",noFall:true,main:{name:"スパイダー・フック",item:"Copper Wire",cd:1800,text:"見ている壁へ一気に飛ぶ (22ブロック)。飛行中にもう一度使うと切り離し",
+use:useHook},sub:{name:"ウェブ・トラップ",item:"Cotton",cd:14e3,text:"周囲6ブロックの敵を2.5秒 強スロー",use:useWeb}},teleporter:{name:"テレポーター",price:250,color:COL.purple,icon:"Moonstone",passive:"なし",main:{
+name:"ショート・ブリンク",item:"Moonstone",cd:2e3,text:"見ている向きへ7ブロック瞬間移動",use:useBlink},sub:{name:"スワップ",item:"Teleport Heart",cd:15e3,text:"見ている相手と位置を交換 (18ブロック)",use:useSwap}},chrono:{name:"クロノ",price:300,
+color:COL.gold,icon:"Gold Clock",passive:"なし",main:{name:"タイムリワインド",item:"Wood Clock",cd:5e3,text:"3秒前の自分の位置へ戻る",use:useRewind},sub:{name:"タイムストップ領域",item:"Gold Clock",cd:15e3,text:"周囲7ブロックの敵を2秒 スロー",
+use:useTimeStop}},engineer:{name:"エンジニア",price:200,color:COL.blue,icon:"Machine Parts",passive:"なし",main:{name:"バウンスパッド",item:"Machine Parts",cd:2500,text:"足元に5秒残るジャンプ台を出して跳ねる",use:usePad},sub:{
+name:"スピードゲート",item:"Motor",cd:12e3,text:"踏むと3秒加速する床を6秒設置",use:useGate}},runner:{name:"ランナー",price:0,color:COL.green,icon:"Raw Voltite",passive:"移動が少し速い",speed:1.06,main:{name:"エアダッシュ",
+item:"Raw Voltite",cd:0,air:1,text:"見ている向きへ高速突進",use:useDash},sub:{name:"オーバードライブ",item:"Voltite Cell",cd:15e3,text:"4秒間 大幅に加速",use:useOverdrive}},jumper:{name:"ジャンパー",price:150,color:COL.green,
+icon:"Serpentite",passive:"落下ダメージ無効",noFall:true,main:{name:"ホップブースト",item:"Serpentite",cd:0,air:2,text:"前へ大きく跳ねる3段ジャンプ",use:useHop},sub:{name:"スーパージャンプ",item:"Serpentite Fragment",cd:1e4,
+text:"特大ジャンプ",use:useSuperJump}},ninja:{name:"ニンジャ",price:200,color:COL.purple,icon:"Iron Fragment",passive:"移動が少し速い",speed:1.05,main:{name:"壁キック / シャドウステップ",item:"Iron Fragment",cd:0,air:1,
+text:"壁際は壁キック (何度でも)、壁が無ければ高速ステップ",use:useStep},sub:{name:"煙玉",item:"Coal",cd:14e3,text:"3秒間 透明 + 加速",use:useSmoke}},blaster:{name:"ブラスター",price:250,color:COL.orange,icon:"Magmasteel",passive:"なし",
+main:{name:"ロケット・ジャンプ",item:"Magmasteel Fragment",cd:0,air:1,text:"爆風で前の上空へ飛ぶ",use:useRocket},sub:{name:"衝撃波",item:"Magmasteel",cd:12e3,text:"周囲6ブロックの相手を吹き飛ばす",use:useShockwave}}}
+;const byItem=e=>e.main.cd>0;const kitType=e=>byItem(e)?"アイテム型":"常時型"
+;const kitText=e=>(byItem(e)?"1番のアイテム: "+e.main.name+" ("+e.main.cd/1e3+"秒)":"空中でジャンプ: "+e.main.name+" (着地するたび"+e.main.air+"回)")+"\n"+e.main.text+"\n"+(byItem(e)?"2":"1")+"番のアイテム: "+e.sub.name+" ("+e.sub.cd/1e3+"秒)\n"+e.sub.text+"\n特性: "+e.passive
+;const KIT_KEYS=Object.keys(KITS);const FREE_KITS=KIT_KEYS.filter(e=>KITS[e].price===0);const STAGES={tower:{name:"ネオンタワー",color:COL.blue,icon:"Cyan Concrete",text:"40x40 の広いステージ。3階建ての塔と太い柱。5人以上向き。",
+at:{},size:40,height:Math.max(22,CFG.ceiling.tower),plan:towerPlan,players:[5,99],watch:[19.5,17,19.5],lead:[[19.5,15,18.5],[20.5,15,21.5],[18.5,15,21.5],[21.5,15,18.5]],
 spawns:[[2.5,6,2.5],[37.5,6,37.5],[37.5,6,2.5],[2.5,6,37.5],[20,6,1.5],[20,6,38.5],[1.5,11,20],[38.5,11,20],[3.5,0,14.5],[36.5,0,25.5],[25.5,0,4.5],[14.5,0,35.5],[3.5,0,25.5],[36.5,0,14.5],[15.5,0,6.5],[24.5,0,33.5]]
-},box:{name:"クロスボックス",color:COL.orange,icon:"Orange Concrete",text:"24x24 のせまい箱。橋と台が近く、休む間もない接近戦。2〜6人向き。",at:CFG.box,size:24,height:14,plan:boxPlan,players:[2,7],watch:[12,10,12],
-lead:[[10.5,10,10.5],[13.5,10,13.5],[10.5,10,13.5],[13.5,10,10.5]],
+},box:{name:"クロスボックス",color:COL.orange,icon:"Orange Concrete",text:"24x24 のせまい箱。橋と台が近く、休む間もない接近戦。2〜6人向き。",at:CFG.box,size:24,height:Math.max(14,CFG.ceiling.box),plan:boxPlan,players:[2,7],
+watch:[12,10,12],lead:[[10.5,10,10.5],[13.5,10,13.5],[10.5,10,13.5],[13.5,10,10.5]],
 spawns:[[1.5,0,1.5],[22.5,0,22.5],[22.5,0,1.5],[1.5,0,22.5],[3.5,9,1.5],[20.5,9,22.5],[20.5,9,1.5],[3.5,9,22.5],[1.5,7,11.5],[22.5,7,12.5],[6.5,0,20.5],[17.5,0,3.5],[1.5,0,17.5],[22.5,0,6.5],[8.5,0,1.5],[15.5,0,22.5]]
-},shaft:{name:"ツインシャフト",color:COL.purple,icon:"Purple Concrete",text:"20x20 で高さ26の縦穴。2本のらせん階段を上下に駆ける。2〜4人向き。",at:CFG.shaft,size:20,height:26,plan:shaftPlan,players:[2,4],watch:[10,23,10],
-lead:[[8.5,23,8.5],[11.5,23,11.5],[8.5,23,11.5],[11.5,23,8.5]],
+},shaft:{name:"ツインシャフト",color:COL.purple,icon:"Purple Concrete",text:"20x20 のせまくて高い縦穴。2本のらせん階段を上下に駆ける。2〜4人向き。",at:CFG.shaft,size:20,height:Math.max(26,CFG.ceiling.shaft),plan:shaftPlan,players:[2,4],
+watch:[10,23,10],lead:[[8.5,23,8.5],[11.5,23,11.5],[8.5,23,11.5],[11.5,23,8.5]],
 spawns:[[1.5,4,1.5],[18.5,4,18.5],[18.5,9,1.5],[1.5,9,18.5],[12.5,7,9.5],[7.5,7,10.5],[9.5,12,6.5],[10.5,12,13.5],[3.5,0,9.5],[16.5,0,10.5],[9.5,0,3.5],[10.5,0,16.5],[16.5,0,3.5],[3.5,0,16.5],[1.5,14,1.5],[18.5,14,18.5]]
 }};const STAGE_KEYS=Object.keys(STAGES);const P={};let M=null;let matchSeq=0;let tickN=0;let nextSecAt=0;let lobbyEndsAt=0;let votes={mode:{},stage:{}};let stage=STAGES.tower;let dummies=[]
 ;let sessionSeq=0;let tasks=[];let temps=[];let build=null;let mapReady=null;let mapPartial=false;let npcIds={};const errs=[];let errCount=0;let clock=0;function now(){return clock||api.now()}
@@ -155,7 +157,7 @@ const o=earnedTitles(e).filter(t=>e.titles.indexOf(t)<0);if(!o.length)return;e.t
 ;small(e,"称号を【"+o.name+"】に変更",o.color);savePlayer(e);applyLook(e);refreshTitleShop(e);e.hudDirty=true}function newPlayer(e){return{id:e,name:String(call("getEntityName",e)||"Player"),
 dbId:call("getPlayerDbId",e)||"",coins:0,wins:0,tags:0,kits:FREE_KITS.slice(),kit:"spider",title:"rookie",titles:["rookie"],st:newStats(),saved:{},canSave:false,prev:null,afk:false,inMatch:false,
 role:"lobby",pos:call("getPosition",e)||[0,0,0],opts:{},look:{},move:{},hold:null,hudText:"",hudDirty:true,board:"",flash:"",flashUntil:0,lastAlt:0,cdMsgAt:0,creative:false,bouncedAt:0,flingId:0,
-ready:false,arrow:false,shopAt:0,...freshMatchState("spider")}}const freshAir=()=>({airTicks:0,airUsed:0,airMoves:0,airFail:false,offGround:false,wall:null,wallAt:0,velY:0,jumpedAt:0,flungAt:0})
+ready:false,arrow:false,shopAt:0,...freshMatchState("spider")}}const freshAir=()=>({airTicks:0,airUsed:0,airMoves:0,offGround:false,wall:null,wallAt:0,velY:0,jumpedAt:0,flungAt:0})
 ;function freshMatchState(e){return{session:++sessionSeq,practice:false,mKit:e,cd:{main:0,sub:0},cooling:{main:false,sub:false},boostUntil:0,boostMul:1,slowUntil:0,slowMul:1,invisUntil:0,glideUntil:0,
 wrap:null,trail:null,buffer:"",hookUntil:0,hadBomb:false,noTouchUntil:0,safeUntil:0,frozenAt:0,anchor:null,mTags:0,points:0,crownSec:0,survive:0,firstOni:false,paid:{},hist:[],kickAt:0,surgeUntil:0,
 ...freshAir(),lookDir:[0,0,1]}}function loadPlayer(e){try{const t=e=>{const t=Math.floor(Number(e));return t>0?t:0};e.coins=t(api.getPlayerDbValue(e.id,DB.coins))
@@ -168,9 +170,9 @@ tags:e.tags,kits:e.kits.join(","),kit:e.kit,stats:JSON.stringify(e.st),title:e.t
 function showCoins(e,t){e.flash=(t>=0?"+":"")+t;e.flashUntil=now()+1500;e.hudDirty=true;call("setCurrencyAmount",e.id,"coins",e.coins);if(t>0){sound(e,"coinsDrop",.5,1+Math.random()*.3)
 ;small(e,"+"+t+" コイン",COL.gold)}}function pay(e,t,o,n){if(M.solo)return;const i=n+o.id;if(e.paid[i]&&now()-e.paid[i]<CFG.samePairMs)return;e.paid[i]=now();e.st.earned+=t;addCoins(e,t)}
 function credit(e,t,o,n){e.mTags++;e.tags++;big(e,e.mTags>1?o+" x"+e.mTags:o,n,40);sound(e,"exp_levelup",.7,1+Math.min(e.mTags,8)*.06);pay(e,CFG.coin.touch,t,"touch");refund(e)}function refund(e){
-const t=now();e.airMoves=0;e.airFail=false;if(e.cd.main>t){e.cd.main=t;small(e,"能力リセット!",COL.green)}else if(!KITS[e.mKit].main.cd&&e.cd.sub>t){e.cd.sub-=4e3;small(e,"スキル短縮!",COL.green)}}
-function isAdmin(e){if(CFG.admins.indexOf(e.name)>=0||e.dbId&&CFG.admins.indexOf(e.dbId)>=0)return true;return!!(CFG.ownerIsAdmin&&e.dbId&&guard("owner",()=>api.ownerDbId===e.dbId,false))}
-function opt(e,t,o){const n=JSON.stringify(o);if(e.opts[t]===n)return;e.opts[t]=n;call("setClientOption",e.id,t,o)}function ent(e,t,o){const n=JSON.stringify(o);if(e.look[t]===n)return;e.look[t]=n
+const t=now();e.airMoves=0;if(e.cd.main>t){e.cd.main=t;small(e,"能力リセット!",COL.green)}else if(!KITS[e.mKit].main.cd&&e.cd.sub>t){e.cd.sub-=4e3;small(e,"スキル短縮!",COL.green)}}function isAdmin(e){
+if(CFG.admins.indexOf(e.name)>=0||e.dbId&&CFG.admins.indexOf(e.dbId)>=0)return true;return!!(CFG.ownerIsAdmin&&e.dbId&&guard("owner",()=>api.ownerDbId===e.dbId,false))}function opt(e,t,o){
+const n=JSON.stringify(o);if(e.opts[t]===n)return;e.opts[t]=n;call("setClientOption",e.id,t,o)}function ent(e,t,o){const n=JSON.stringify(o);if(e.look[t]===n)return;e.look[t]=n
 ;call("setTargetedPlayerSettingForEveryone",e.id,t,o,true)}function attach(e,t,o,n){const i=JSON.stringify(o||null);if((e.look[t]||"null")===i)return;e.look[t]=i
 ;if(o)call("updateEntityNodeMeshAttachment",e.id,t,"BloxdBlock",{blockName:o[0],size:o[1]},n,[0,0,0]);else call("updateEntityNodeMeshAttachment",e.id,t,null)}
 const kitNow=e=>KITS[e.inMatch||e.practice?e.mKit:e.kit];const roleKey=e=>e.role==="lobby"&&e.afk?"afk":e.role;function applyLook(e){const t=ROLES[roleKey(e)];const o=e.invisUntil>now()
@@ -195,8 +197,8 @@ i=[txt(o.name+"  ",o.color,20,true),txt(s,l?COL.red:COL.white,20,true)]}else if(
 opt(e,"middleTextUpper",e.role==="frozen"&&M&&M.phase==="play"?[txt("氷漬け - 味方のタッチで復活",COL.ice,24,true)]:"");updateBoard(e)}function lobbyStatus(){if(build)return"マップ建築中 "+buildPercent()+"%"
 ;if(!mapReady)return"マップ準備中";if(lobbyEndsAt)return Math.max(0,Math.ceil((lobbyEndsAt-now())/1e3))+"秒";return"あと"+Math.max(1,CFG.minPlayers-waiting().length)+"人で開始"}function refreshKitShop(e){
 KIT_KEYS.forEach((t,o)=>{const n=KITS[t];const i=e.kits.indexOf(t)>=0;const r=e.kit===t;const s=n.price-e.coins;call("createShopItemForPlayer",e.id,"kit",t,{image:n.icon,canBuy:!r&&(i||s<=0),
-isSelected:r,sortPriority:KIT_KEYS.length-o,customTitle:n.name+(i?"":"  "+n.price+"コイン"),buyButtonText:r?"装備中":i?"装備する":s>0?"あと"+s+"コイン":n.price+"コインで買う",description:kitText(n)})})}
-function refreshTitleShop(e){TITLES.forEach((t,o)=>{const n=e.titles.indexOf(t.key)>=0;const i=e.title===t.key;call("createShopItemForPlayer",e.id,"title",t.key,{image:n?"Star Alloy":"Coal",
+isSelected:r,sortPriority:KIT_KEYS.length-o,customTitle:n.name+" ["+kitType(n)+"]"+(i?"":"  "+n.price+"コイン"),buyButtonText:r?"装備中":i?"装備する":s>0?"あと"+s+"コイン":n.price+"コインで買う",description:kitText(n)})})
+}function refreshTitleShop(e){TITLES.forEach((t,o)=>{const n=e.titles.indexOf(t.key)>=0;const i=e.title===t.key;call("createShopItemForPlayer",e.id,"title",t.key,{image:n?"Star Alloy":"Coal",
 canBuy:n&&!i,isSelected:i,sortPriority:TITLES.length-o,customTitle:[txt(t.name,n?t.color:COL.dark)],buyButtonText:i?"使用中":n?"付ける":Math.min(t.value(e),t.need)+" / "+t.need,description:t.text})})}
 function refreshPracticeShop(e){KIT_KEYS.forEach((t,o)=>{const n=KITS[t];const i=e.practice&&e.mKit===t;call("createShopItemForPlayer",e.id,"practice",t,{image:n.icon,canBuy:!i,isSelected:i,
 sortPriority:KIT_KEYS.length-o,customTitle:n.name,buyButtonText:i?"練習中":e.practice?"このKitに替える":"このKitで練習",description:kitText(n)})})}const BALLOTS={mode:{label:"モード",list:MODES},stage:{label:"ステージ",
@@ -225,42 +227,42 @@ if(e.dummy)return moveDummy(e,t);e.flingId++;e.glideUntil=e.hookUntil=0;e.flungA
 ;call("setPosition",e.id,t[0],t[1],t[2])}function fling(e,t,o,n,i){if(e.dummy){e.vel=t.slice();e.homeAt=now()+3e3;return}const r=++e.flingId;e.hookUntil=0;e.flungAt=now();e.glideUntil=now()+(n||300)
 ;opt(e,"airFrictionScale",0);if(!i)call("preventFallDamageNextGrounding",e.id);call("setVelocity",e.id,t[0],t[1],t[2]);for(let n=1;n<=(o||0);n++){laterFor(e,n*50,()=>{
 if(e.flingId===r&&playing(e)&&e.role!=="frozen")call("setVelocity",e.id,t[0],t[1]-CFG.gravity*n*.05,t[2])})}}function freeze(e){e.anchor=e.pos.slice();e.frozenAt=now();e.flingId++
-;e.boostUntil=e.invisUntil=e.slowUntil=0;setRole(e,"frozen");call("setVelocity",e.id,0,0,0);syncMove(e)}function unfreeze(e){e.anchor=null;setRole(e,"runner");syncMove(e)}function useSkill(e){
-const t=now();const o=t-e.lastAlt<220;e.lastAlt=t;if(!playing(e)||e.hold||e.role==="frozen")return;if(t<e.cd.sub){if(o)return;if(e.cd.sub-t<=CFG.bufferMs){e.buffer="sub";return}coolingMsg(e,"sub")
-;return}e.buffer="";fire(e,"sub",o)}function coolingMsg(e,t){if(now()-e.cdMsgAt<400)return;e.cdMsgAt=now();small(e,KITS[e.mKit][t].name+"  あと "+((e.cd[t]-now())/1e3).toFixed(1)+"秒",COL.gray)
-;sound(e,"uiClick",.3,.7)}function fire(e,t,o){const n=now();const i=KITS[e.mKit][t];e.lookDir=look(e);e.pos=call("getPosition",e.id)||e.pos;const r=i.use(e,e.lookDir);if(r!==true){if(!o&&r){
-small(e,r,COL.gray);sound(e,"uiClick",.3,.7)}return false}if(!i.cd)return true;const s=e.practice?Math.min(i.cd,CFG.practiceCdMs):i.cd;e.cd[t]=n+s;e.cooling[t]=true;if(t==="sub")giveSkillItem(e)
-;if(t==="main"||!KITS[e.mKit].main.cd)call("initiateMiddleScreenBar",e.id,s);return true}function giveSkillItem(e){const t=KITS[e.mKit];const o=e.cooling.sub
-;call("setItemSlot",e.id,0,t.sub.item,null,{customDisplayName:t.sub.name,customDescription:"右クリック: "+t.sub.text+"\n空中でジャンプ: "+t.main.text,customAttributes:{bar:{fraction:o?.05:1,
-colour:o?COL.red:COL.green}}})}function canMove(e){const t=now();if(e.role==="frozen"||e.hold)return false;if(t<e.hookUntil)return true;if(e.airFail||t<e.cd.main)return false
-;if(e.wall&&t-e.kickAt>180)return true;const o=KITS[e.mKit].main.air;return!o||e.airMoves<o}function onGround(e){const t=call("getPosition",e.id)||e.pos
-;for(const e of[-.29,.29])for(const o of[-.29,.29])if(solid(t[0]+e,t[1]-.25,t[2]+o))return true;return false}const allowJump=e=>opt(e,"airJumpCount",e.airUsed+(canMove(e)?1:0));function tickAir(e){
-const t=now();const o=call("getBlockCoordinatesPlayerStandingOn",e.id);if(o&&o.length){Object.assign(e,freshAir());return allowJump(e)}e.airTicks++;if(e.mKit==="ninja"&&tickN%2===0){
-if(tickN%4===0)e.lookDir=look(e);const o=findWall(e);if(o){e.wall=o;e.wallAt=t}else if(t-e.wallAt>150)e.wall=null}const n=call("getVelocity",e.id);const i=n?n[1]:0
-;if(e.airTicks>3&&i-e.velY>4&&i>CFG.jumpPower*.6&&t-e.flungAt>300&&t-e.jumpedAt>300&&!onGround(e))airJump(e);e.velY=i;allowJump(e)}function onJump(e){if(!playing(e)||e.hold||e.role==="frozen")return
-;const t=e.airTicks<=2&&!e.offGround;if(t||onGround(e)){Object.assign(e,freshAir(),{offGround:true});allowJump(e)}else if(now()-e.jumpedAt>60)airJump(e)}function airJump(e){e.airUsed++
-;e.jumpedAt=now();if(canMove(e))moveTech(e);allowJump(e)}function moveTech(e){if(now()<e.hookUntil)return releaseHook(e);e.airMoves++
-;if(fire(e,"main",false))e.surgeUntil=now()+CFG.surgeMs;else e.airFail=true}function moveButton(e){if(!playing(e)||e.hold||e.role==="frozen")return
-;if(onGround(e)&&!KITS[e.mKit].main.cd)return small(e,"空中でもう一度ジャンプ!",COL.gray);if(canMove(e))moveTech(e);else if(e.cd.main>now())coolingMsg(e,"main");allowJump(e)}function tickKit(e){checkCooldowns(e)
-;if(!playing(e))return;tickTrail(e);if(tickN%4===0)aimHint(e);tickAir(e);if(e.mKit==="chrono"&&tickN%5===0){e.hist.push({t:now(),p:e.pos.slice()});while(e.hist.length>16)e.hist.shift()}}
-function checkCooldowns(e){const t=now();if(e.cooling.main&&t>=e.cd.main){e.cooling.main=false;sound(e,"uiClick",.35,1.5)}if(e.cooling.sub&&t>=e.cd.sub){e.cooling.sub=false;giveSkillItem(e)
-;sound(e,"harp_pling",.35,1.5);if(e.buffer&&e.role!=="frozen"){e.buffer="";fire(e,"sub",true)}}}function allied(e,t){if(e===t)return true;if(e.practice)return!t.dummy
-;if(M.mode!=="infection"&&M.mode!=="freeze_tag")return false;return e.role==="oni"===(t.role==="oni")}const around=(e,t,o)=>targets(e).filter(n=>n!==e&&n.role!=="frozen"&&dist3(n.pos,e.pos)<=t&&o(n))
-;const foes=(e,t)=>around(e,t,t=>!allied(e,t)&&t.safeUntil<now());const eyeOf=e=>[e.pos[0],e.pos[1]+1.5,e.pos[2]];function findHook(e,t){const o=eyeOf(e);const n=CFG.hookAssist
-;const i=[-t[2]*n,0,t[0]*n];for(const e of[[0,0,0],[0,n,0],[0,-n,0],i,[-i[0],0,-i[2]]]){const n=[t[0]+e[0],t[1]+e[1],t[2]+e[2]];const i=Math.sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2])
-;const r=rayBlock(o,n.map(e=>e/i),22);if(r)return r}return null}function aimHint(e){if(e.mKit!=="spider"&&e.mKit!=="teleporter")return;let t="";if(e.role!=="frozen"&&!e.hold){if(e.mKit==="spider"){
-if(e.cd.main<=now()&&findHook(e,look(e)))t=[txt("[ フック ]",COL.green,16,true)]}else if(e.cd.sub<=now()){const o=findSwap(e,look(e));if(o)t=[txt("[ "+o.name.slice(0,16)+" ]",COL.purple,16,true)]}}
-opt(e,"crosshairText",t)}function releaseHook(e){const t=call("getVelocity",e.id)||[0,0,0];fling(e,[t[0],Math.max(t[1],0)*.5+11,t[2]],0,450);ring(e.pos,.6,[255,255,255],"glint")
-;soundAt(e.pos,"sweep6",.7,1.6)}function useHook(e,t){const o=eyeOf(e);const n=findHook(e,t);if(!n)return"フックが届かない";let i=[n.pos[0]+n.face[0]*.7,n.pos[1]-.5,n.pos[2]+n.face[2]*.7];let r=false
+;e.boostUntil=e.invisUntil=e.slowUntil=0;setRole(e,"frozen");call("setVelocity",e.id,0,0,0);syncMove(e)}function unfreeze(e){e.anchor=null;setRole(e,"runner");syncMove(e)}function useItem(e,t){
+const o=now();const n=o-e.lastAlt<220;e.lastAlt=o;if(!playing(e)||e.hold||e.role==="frozen")return;if(t==="main"&&o<e.hookUntil){if(!n)releaseHook(e);return}if(o<e.cd[t]){if(n)return
+;if(e.cd[t]-o<=CFG.bufferMs){e.buffer=t;return}coolingMsg(e,t);return}e.buffer="";fire(e,t,n)}function coolingMsg(e,t){if(now()-e.cdMsgAt<400)return;e.cdMsgAt=now()
+;small(e,KITS[e.mKit][t].name+"  あと "+((e.cd[t]-now())/1e3).toFixed(1)+"秒",COL.gray);sound(e,"uiClick",.3,.7)}function fire(e,t,o){const n=now();const i=KITS[e.mKit][t];e.lookDir=look(e)
+;e.pos=call("getPosition",e.id)||e.pos;const r=i.use(e,e.lookDir);if(r!==true){if(!o&&r){small(e,r,COL.gray);sound(e,"uiClick",.3,.7)}return false}if(t==="main")e.surgeUntil=n+CFG.surgeMs
+;if(!i.cd)return true;const s=e.practice?Math.min(i.cd,CFG.practiceCdMs):i.cd;e.cd[t]=n+s;e.cooling[t]=true;giveItem(e,t);if(t==="main"||!byItem(KITS[e.mKit]))call("initiateMiddleScreenBar",e.id,s)
+;return true}function giveItem(e,t){const o=KITS[e.mKit];const n=e.cooling[t];call("setItemSlot",e.id,t==="sub"&&byItem(o)?1:0,o[t].item,null,{customDisplayName:o[t].name,
+customDescription:"右クリック: "+o[t].text+(byItem(o)?"":"\n空中でジャンプ: "+o.main.text),customAttributes:{bar:{fraction:n?.05:1,colour:n?COL.red:COL.green}}})}function canMove(e){const t=now()
+;if(e.role==="frozen"||e.hold)return false;if(t<e.hookUntil)return true;if(byItem(KITS[e.mKit]))return false;if(e.wall&&t-e.kickAt>180)return true;return e.airMoves<KITS[e.mKit].main.air}
+function onGround(e){const t=call("getPosition",e.id)||e.pos;for(const e of[-.29,.29])for(const o of[-.29,.29])if(solid(t[0]+e,t[1]-.25,t[2]+o))return true;return false}
+const allowJump=e=>opt(e,"airJumpCount",e.airUsed+(canMove(e)?1:0));function tickAir(e){const t=now();const o=call("getBlockCoordinatesPlayerStandingOn",e.id);if(o&&o.length){
+Object.assign(e,freshAir());return allowJump(e)}e.airTicks++;if(e.mKit==="ninja"&&tickN%2===0){if(tickN%4===0)e.lookDir=look(e);const o=findWall(e);if(o){e.wall=o;e.wallAt=t
+}else if(t-e.wallAt>150)e.wall=null}const n=call("getVelocity",e.id);const i=n?n[1]:0;if(e.airTicks>3&&i-e.velY>4&&i>CFG.jumpPower*.6&&t-e.flungAt>300&&t-e.jumpedAt>300&&!onGround(e))airJump(e)
+;e.velY=i;allowJump(e)}function onJump(e){if(!playing(e)||e.hold||e.role==="frozen")return;const t=e.airTicks<=2&&!e.offGround;if(t||onGround(e)){Object.assign(e,freshAir(),{offGround:true})
+;allowJump(e)}else if(now()-e.jumpedAt>60)airJump(e)}function airJump(e){e.airUsed++;e.jumpedAt=now();if(canMove(e))moveTech(e);allowJump(e)}function moveTech(e){
+if(now()<e.hookUntil)return releaseHook(e);e.airMoves++;fire(e,"main",false)}function moveButton(e){if(byItem(KITS[e.mKit]))return useItem(e,"main");if(!playing(e)||e.hold||e.role==="frozen")return
+;if(onGround(e))return small(e,"空中でもう一度ジャンプ!",COL.gray);if(canMove(e))moveTech(e);allowJump(e)}function tickKit(e){checkCooldowns(e);if(!playing(e))return;tickTrail(e);if(tickN%4===0)aimHint(e)
+;tickAir(e);if(e.mKit==="chrono"&&tickN%5===0){e.hist.push({t:now(),p:e.pos.slice()});while(e.hist.length>16)e.hist.shift()}}function checkCooldowns(e){for(const t of["main","sub"]){
+if(!e.cooling[t]||now()<e.cd[t])continue;e.cooling[t]=false;giveItem(e,t);sound(e,t==="main"?"uiClick":"harp_pling",.35,1.5);if(e.buffer===t&&e.role!=="frozen"){e.buffer="";fire(e,t,true)}
+if(!playing(e))return}}function allied(e,t){if(e===t)return true;if(e.practice)return!t.dummy;if(M.mode!=="infection"&&M.mode!=="freeze_tag")return false;return e.role==="oni"===(t.role==="oni")}
+const around=(e,t,o)=>targets(e).filter(n=>n!==e&&n.role!=="frozen"&&dist3(n.pos,e.pos)<=t&&o(n));const foes=(e,t)=>around(e,t,t=>!allied(e,t)&&t.safeUntil<now())
+;const eyeOf=e=>[e.pos[0],e.pos[1]+1.5,e.pos[2]];function findHook(e,t){const o=eyeOf(e);const n=CFG.hookAssist;const i=[-t[2]*n,0,t[0]*n];for(const e of[[0,0,0],[0,n,0],[0,-n,0],i,[-i[0],0,-i[2]]]){
+const n=[t[0]+e[0],t[1]+e[1],t[2]+e[2]];const i=Math.sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);const r=rayBlock(o,n.map(e=>e/i),22);if(r)return r}return null}function aimHint(e){
+if(e.mKit!=="spider"&&e.mKit!=="teleporter")return;let t="";if(e.role!=="frozen"&&!e.hold){if(e.mKit==="spider"){if(e.cd.main<=now()&&findHook(e,look(e)))t=[txt("[ フック ]",COL.green,16,true)]
+}else if(e.cd.sub<=now()){const o=findSwap(e,look(e));if(o)t=[txt("[ "+o.name.slice(0,16)+" ]",COL.purple,16,true)]}}opt(e,"crosshairText",t)}function releaseHook(e){
+const t=call("getVelocity",e.id)||[0,0,0];fling(e,[t[0],Math.max(t[1],0)*.5+11,t[2]],0,450);ring(e.pos,.6,[255,255,255],"glint");soundAt(e.pos,"sweep6",.7,1.6)}function useHook(e,t){const o=eyeOf(e)
+;const n=findHook(e,t);if(!n)return"フックが届かない";let i=[n.pos[0]+n.face[0]*.7,n.pos[1]-.5,n.pos[2]+n.face[2]*.7];let r=false
 ;if(n.face[1]>0)i=[n.pos[0],n.y+1.4,n.pos[2]];else if(n.face[1]<0)i[1]=n.y-2.1;else{for(let t=0;t<=2&&!r;t++){const o=[n.x+.5,n.y+t+2.1,n.z+.5]
 ;if(inArena(o,0,zoneOf(e))&&!solid(n.x,n.y+t+1,n.z)&&!solid(n.x,n.y+t+2,n.z)){i=o;r=true}}}const s=t=>{const o=CFG.gravity;return[(i[0]-e.pos[0])/t,(i[1]-e.pos[1])/t+.5*o*t,(i[2]-e.pos[2])/t]}
 ;const l=e.pos.slice();const a=clamp(dist3(l,i)/34,.26,.7);const c=s(a);fling(e,c,1,a*1e3);e.hookUntil=now()+a*1e3;const u=e.flingId
 ;const f=()=>P[e.id]===e&&e.flingId===u&&playing(e)&&e.role!=="frozen";laterFor(e,a*500,()=>{if(!f())return;const t=a/2;const o=[l[0]+c[0]*t,l[1]+c[1]*t-.5*CFG.gravity*t*t,l[2]+c[2]*t]
-;if(dist3(o,e.pos)>2.5){const o=s(Math.max(.25,t));call("setVelocity",e.id,o[0],o[1],o[2])}});const d=flat([i[0]-l[0],0,i[2]-l[2]]);if(r)laterFor(e,a*1e3,()=>{if(!f())return
-;const t=(i[0]-e.pos[0])*d[0]+(i[2]-e.pos[2])*d[2]
-;if(t<.8)call("setVelocity",e.id,c[0]*.35,clamp(c[1]-CFG.gravity*a,-4,5),c[2]*.35);else if(t<3.5&&Math.abs(e.pos[1]-i[1])<3)call("setVelocity",e.id,d[0]*6,clamp((i[1]-e.pos[1])*4,5,11),d[2]*6)})
-;const p=call("attemptCreateMeshEntity","Box",{width:.5,height:.5,depth:.5,diffuseColor:[255,90,90],emissiveColor:[255,60,60],lineToEId:e.id},"");if(p){call("setPosition",p,n.pos[0],n.pos[1],n.pos[2])
-;later(a*1e3+100,()=>call("deleteMeshEntity",p))}for(let e=1;e<=8;e++){const t=e/8;burst([o[0]+(n.pos[0]-o[0])*t,o[1]+(n.pos[1]-o[1])*t,o[2]+(n.pos[2]-o[2])*t],"glint",5,[255,170,170],{r:.15,power:1,
+;if(dist3(o,e.pos)>2.5){const o=s(Math.max(.25,t));call("setVelocity",e.id,o[0],o[1],o[2])}});const p=flat([i[0]-l[0],0,i[2]-l[2]]);if(r)laterFor(e,a*1e3,()=>{if(!f())return
+;const t=(i[0]-e.pos[0])*p[0]+(i[2]-e.pos[2])*p[2]
+;if(t<.8)call("setVelocity",e.id,c[0]*.35,clamp(c[1]-CFG.gravity*a,-4,5),c[2]*.35);else if(t<3.5&&Math.abs(e.pos[1]-i[1])<3)call("setVelocity",e.id,p[0]*6,clamp((i[1]-e.pos[1])*4,5,11),p[2]*6)})
+;const d=call("attemptCreateMeshEntity","Box",{width:.5,height:.5,depth:.5,diffuseColor:[255,90,90],emissiveColor:[255,60,60],lineToEId:e.id},"");if(d){call("setPosition",d,n.pos[0],n.pos[1],n.pos[2])
+;later(a*1e3+100,()=>call("deleteMeshEntity",d))}for(let e=1;e<=8;e++){const t=e/8;burst([o[0]+(n.pos[0]-o[0])*t,o[1]+(n.pos[1]-o[1])*t,o[2]+(n.pos[2]-o[2])*t],"glint",5,[255,170,170],{r:.15,power:1,
 size:.4})}preset("redFirecrackerSmall",n.pos);burst(n.pos,"square_particle",24,[255,255,255],{power:6,size:.25});ring(e.pos,.7,[255,120,120],"glint");trail(e,a*1e3+200,"glint",[255,110,110],.45)
 ;soundAt(e.pos,"bow",.8,1.3);soundAt(n.pos,"rpgMetalClick",.7,1);return true}function useWeb(e){const t=foes(e,6);if(!t.length)return"近くに敵がいない"
 ;for(let t=0;t<3;t++)laterFor(e,t*90,()=>ring(e.pos,1.5+t*2,[245,245,255],"square_particle",.35));burst([e.pos[0],e.pos[1]+.8,e.pos[2]],"square_particle",80,[240,240,240],{r:1,power:14,size:.3,life:.6
@@ -339,17 +341,17 @@ playAt:i+CFG.introSec*1e3,endsAt:0,roundEndsAt:0,passLockUntil:0,warned:false,co
 later((CFG.introSec-e)*1e3,()=>{if(M.phase!=="intro")return;for(const t of joined()){big(t,String(e),COL.white,64,800);sound(t,"game_start_countdown_0"+(4-e),.8,1)}},true)}return true}
 function armKit(e,t){if(e.practice&&t){e.flingId++;Object.assign(e,{mKit:t,cd:{main:0,sub:0},cooling:{main:false,sub:false},buffer:"",hookUntil:0,hist:[],boostUntil:0,invisUntil:0,surgeUntil:0,
 trail:null},freshAir())}const o=KITS[e.mKit];opt(e,"fallDamage",!o.noFall);opt(e,"airJumpCount",0);opt(e,"crosshairText","");opt(e,"customButtons",[{id:"main",icon:o.main.item,keycode:"KeyR",
-description:o.main.name},{id:"sub",icon:o.sub.item,keycode:"KeyF",description:o.sub.name}]);call("clearInventory",e.id);giveSkillItem(e);call("setSelectedInventorySlotI",e.id,0)}function readyBody(e){
-if(e.creative)call("setClientOption",e.id,"creative",false);lockItems(e,true);opt(e,"canFly",false);opt(e,"movementBasedFovScale",CFG.speedFov);call("setHealth",e.id,100)}function enterArena(e,t,o){
-readyBody(e);armKit(e);opt(e,"highlightedHotbarSlots",[0]);const n=ap(t[0],t[1],t[2]);holdAt(e,n);const i=ap(stage.size/2,0,stage.size/2);const r=o?-1:1
-;call("setCameraDirection",e.id,[(i[0]-n[0])*r||.1,r<0?-.6:0,(i[2]-n[2])*r||.1])}function beginPlay(){const e=now();const t=MODES[M.mode];M.phase="play"
-;M.endsAt=e+(CFG.modeSec[M.mode]||(M.solo?120:36e3))*1e3;if(t.begin)t.begin();for(const e of joined()){release(e);e.hudDirty=true;big(e,"START!",COL.gold,64,1e3)
-;sound(e,"game_start_countdown_final",.9,1);const t=ROLES[e.role];laterFor(e,700,()=>small(e,t.goal||"能力を試そう",t.color));const o=KITS[e.mKit]
-;laterFor(e,1900,()=>small(e,"空中でもう一度ジャンプ: "+o.main.name,o.color));laterFor(e,3100,()=>small(e,"右クリック: "+o.sub.name,o.color));laterFor(e,6e3,()=>opt(e,"highlightedHotbarSlots",[]))}}
-function endMatch(e,t,o){if(!M||M.phase==="result")return;M.phase="result";M.resultUntil=now()+CFG.resultSec*1e3;clearTemps();const n=M.solo;for(const i of joined()){const r=e.indexOf(i)>=0
-;call("clearDirectionArrow",i.id,null);i.boostUntil=i.slowUntil=i.invisUntil=0;i.hold=null;const s=i.role==="runner";if(i.role==="frozen"){i.anchor=null;i.role="runner";applyLook(i)}
-opt(i,"highlightedHotbarSlots",[]);syncMove(i);i.hudDirty=true;if(n){big(i,"練習終了",COL.white,48,2500);continue}big(i,t,o,48,3e3);laterFor(i,600,()=>big(i,r?"WIN!":"LOSE",r?COL.gold:COL.gray,56,2500))
-;if(r){i.wins++;const e=["yellow","red","lightBlue","lime","magenta"]
+description:o.main.name},{id:"sub",icon:o.sub.item,keycode:"KeyF",description:o.sub.name}]);call("clearInventory",e.id);if(byItem(o))giveItem(e,"main");giveItem(e,"sub")
+;call("setSelectedInventorySlotI",e.id,0)}function readyBody(e){if(e.creative)call("setClientOption",e.id,"creative",false);lockItems(e,true);opt(e,"canFly",false)
+;opt(e,"movementBasedFovScale",CFG.speedFov);call("setHealth",e.id,100)}function enterArena(e,t,o){readyBody(e);armKit(e);opt(e,"highlightedHotbarSlots",byItem(KITS[e.mKit])?[0,1]:[0])
+;const n=ap(t[0],t[1],t[2]);holdAt(e,n);const i=ap(stage.size/2,0,stage.size/2);const r=o?-1:1;call("setCameraDirection",e.id,[(i[0]-n[0])*r||.1,r<0?-.6:0,(i[2]-n[2])*r||.1])}function beginPlay(){
+const e=now();const t=MODES[M.mode];M.phase="play";M.endsAt=e+(CFG.modeSec[M.mode]||(M.solo?120:36e3))*1e3;if(t.begin)t.begin();for(const e of joined()){release(e);e.hudDirty=true
+;big(e,"START!",COL.gold,64,1e3);sound(e,"game_start_countdown_final",.9,1);const t=ROLES[e.role];laterFor(e,700,()=>small(e,t.goal||"能力を試そう",t.color));const o=KITS[e.mKit]
+;laterFor(e,1900,()=>small(e,(byItem(o)?"1番のアイテム: ":"空中でもう一度ジャンプ: ")+o.main.name,o.color));laterFor(e,3100,()=>small(e,(byItem(o)?"2":"1")+"番のアイテム: "+o.sub.name,o.color))
+;laterFor(e,6e3,()=>opt(e,"highlightedHotbarSlots",[]))}}function endMatch(e,t,o){if(!M||M.phase==="result")return;M.phase="result";M.resultUntil=now()+CFG.resultSec*1e3;clearTemps();const n=M.solo
+;for(const i of joined()){const r=e.indexOf(i)>=0;call("clearDirectionArrow",i.id,null);i.boostUntil=i.slowUntil=i.invisUntil=0;i.hold=null;const s=i.role==="runner";if(i.role==="frozen"){
+i.anchor=null;i.role="runner";applyLook(i)}opt(i,"highlightedHotbarSlots",[]);syncMove(i);i.hudDirty=true;if(n){big(i,"練習終了",COL.white,48,2500);continue}big(i,t,o,48,3e3)
+;laterFor(i,600,()=>big(i,r?"WIN!":"LOSE",r?COL.gold:COL.gray,56,2500));if(r){i.wins++;const e=["yellow","red","lightBlue","lime","magenta"]
 ;e.forEach((e,t)=>laterFor(i,t*450,()=>preset(e+"FirecrackerLarge",[i.pos[0]+Math.random()*3-1.5,i.pos[1]+1.5,i.pos[2]+Math.random()*3-1.5])))}sound(i,r?"crowdCheer":"lowDrum1",.7,1)
 ;const l=CFG.coin.join+(r?CFG.coin.win:0);recordMatch(i,r,l,s);i.coins+=l;laterFor(i,1200,()=>showCoins(i,l))}if(n)return;sayAll(MODES[M.mode].name+"  "+t,o)
 ;if(e.length)sayAll("勝者: "+e.map(e=>"【"+titleOf(e.title).name+"】"+e.name).join(", ").slice(0,300),COL.gold)}function recordMatch(e,t,o,n){const i=e.st;i.games++;i.earned+=o
@@ -383,34 +385,34 @@ run:e=>enterPractice(e)}];const isBuilder=e=>!e.inMatch&&!e.practice&&isAdmin(e)
 ;return}const e=waiting().length;if(e<CFG.minPlayers){lobbyEndsAt=0;return}if(!lobbyEndsAt){lobbyEndsAt=now()+CFG.lobbySec*1e3;for(const e of waiting())sound(e,"refereeWhistle",.4,1);return}
 const t=Math.ceil((lobbyEndsAt-now())/1e3);if(t<=0)startMatch(decideMode());else if(t<=5)for(const e of waiting())sound(e,"beep",.4,1)}function keepInLobby(e){if(e.hold||!mapReady||!e.ready)return
 ;if(e.practice){if(!inArena(e.pos,-1,ROOM))holdAt(e,at(ROOM.at,...ROOM.spawn),true);return}const t=isBuilder(e);lockItems(e,!t);if(t)return;const o=lp(-1.5,-2,-1.5)
-;const n=lp(LOBBY+1.5,LOBBY_H+1,LOBBY+1.5);for(let t=0;t<3;t++)if(e.pos[t]<o[t]||e.pos[t]>n[t])return holdAt(e,lp(...LOBBY_SPAWN),true)}const ROOM={at:CFG.practice,size:24,height:14,spawn:[12,0,20.5]}
-;const DUMMY_SPOTS=[{name:"練習人形 A",p:[10,0,11.5]},{name:"練習人形 B",p:[14,0,11.5]},{name:"動く人形",p:[12,0,7.5],walk:3.5}];function enterPractice(e,t){if(e.inMatch)return say(e,"試合中は入れません",COL.gray)
-;if(!mapReady||build)return say(e,"マップの準備中です",COL.gray);if(e.practice){if(t&&t!==e.mKit){armKit(e,t);practiceTools(e);small(e,KITS[t].name+" に変更",KITS[t].color)}return}
-const o=call("getClientOption",e.id,"creative")===true;Object.assign(e,freshMatchState(t||e.kit));e.practice=true;e.creative=o;readyBody(e);armKit(e);practiceTools(e);setRole(e,"practice")
-;holdAt(e,at(ROOM.at,ROOM.spawn[0]-2+all().indexOf(e)%5,ROOM.spawn[1],ROOM.spawn[2]),true);call("setCameraDirection",e.id,[0,0,-1]);big(e,"練習部屋",COL.green,48,1500)
-;say(e,"空中でもう一度ジャンプすると移動技、右クリックでスキルが出ます。Kitは持っていない物も選べます。試合が始まると自動で移動します。",COL.gray)}function practiceTools(e){call("setItemSlot",e.id,1,"Gold Coin",null,{customDisplayName:"Kitを変える",
-customDescription:"右クリックで開く"});call("setItemSlot",e.id,2,"Red Concrete",null,{customDisplayName:"ロビーへ戻る",customDescription:"右クリックで戻る"});refreshPracticeShop(e);applyLook(e);e.hudDirty=true}
-function quitPractice(e){if(!e.practice)return;e.practice=false;if(e.creative)call("setClientOption",e.id,"creative",true)}function makeDummies(){clearDummies();dummies=DUMMY_SPOTS.map(e=>{
-const t=at(ROOM.at,...e.p);const o=call("attemptCreateMeshEntity","Person",{size:1,pose:"standing",textures:{head:"trader_blue"}},e.name);if(o)call("setPosition",o,t[0],t[1],t[2]);return{id:o,
-dummy:true,name:e.name,home:t,walk:e.walk||0,step:0,pos:t.slice(),vel:null,homeAt:0,slowMul:1,slowUntil:0,safeUntil:0,noTouchUntil:0,touchedAt:0,tag:""}}).filter(e=>e.id)}function clearDummies(){
-const e=DUMMY_SPOTS.map(e=>e.name);for(const t of call("getEntitiesInRect",at(ROOM.at,-1,-1,-1),at(ROOM.at,ROOM.size,ROOM.height,ROOM.size))||[]){
-if(!P[t]&&e.indexOf(String(call("getEntityName",t)))>=0)call("deleteMeshEntity",t)}dummies=[]}function moveDummy(e,t){e.pos=t.slice();e.vel=null;e.homeAt=now()+3e3
-;call("setPosition",e.id,t[0],t[1],t[2])}function tickDummy(e){const t=now();const o=e.slowUntil>t;if(e.vel){e.vel[1]-=CFG.gravity*.05;for(const t of[0,2,1]){const o=e.pos.slice();o[t]+=e.vel[t]*.05
-;if(inArena(o,.3,ROOM)&&bodyFree(o))e.pos=o;else{if(t===1&&e.vel[1]<0)e.vel[0]=e.vel[2]=0;e.vel[t]=0}}call("setPosition",e.id,e.pos[0],e.pos[1],e.pos[2])}else if(e.walk&&!e.homeAt){
-e.step+=.045*(o?e.slowMul:1);e.pos=[e.home[0]+Math.sin(e.step)*e.walk,e.home[1],e.home[2]];call("setPosition",e.id,e.pos[0],e.pos[1],e.pos[2])}if(e.homeAt&&t>=e.homeAt){
-preset("whiteFirecrackerSmall",e.pos);moveDummy(e,[e.home[0]+Math.sin(e.step)*e.walk,e.home[1],e.home[2]]);e.homeAt=0}const n=o?"鈍足 "+((e.slowUntil-t)/1e3).toFixed(1)+"秒":"近づくとタッチの練習";if(n!==e.tag){
-e.tag=n;call("setTargetedPlayerSettingForEveryone",e.id,"nameTagInfo",{content:[txt(e.name,COL.white)],subtitle:[txt(n,o?COL.gold:COL.gray)]},true)}}function tickPractice(){const e=trainees()
-;if(!e.length){if(dummies.length)clearDummies();return}if(!dummies.length){const e=at(ROOM.at,...ROOM.spawn);if(tickN%20!==0||!call("isBlockInLoadedChunk",fl(e[0]),e[1],fl(e[2])))return;makeDummies()}
-for(const e of dummies)guard("dummy",()=>tickDummy(e));for(const t of e){if(t.hold)continue;guard("practice",()=>tickKit(t));for(const e of dummies){
-if(now()-e.touchedAt<1500||!closeEnough(t,e))continue;e.touchedAt=now();hitFx(e.pos,"redFirecrackerSmall","exp_levelup",.6,1.2);big(t,"タッチ!",COL.red,36);refund(t)}}}function draft(e,t){const o=e-1
-;const n=[];const i=e=>[o-e[3],e[1],o-e[5],o-e[0],e[4],o-e[2],e[6]];const r=e=>[o-e[3],e[1],e[2],o-e[0],e[4],e[5],e[6]];const s=e=>[e[0],e[1],o-e[5],e[3],e[4],o-e[2],e[6]];const l=(...e)=>n.push(e)
-;const a=(...e)=>n.push(e,i(e));const c=(...e)=>n.push(e,r(e),s(e),i(e));const u=(e,t,o,n,i,r,s,l)=>{e(t,r,o,n,r,i,l);e(t+1,r,o+1,n-1,r,i-1,s)};l(-1,-1,-1,e,t,e,"Light Blue Glass")
-;l(-1,-1,-1,e,4,e,"Gray Concrete");l(0,0,0,o,t-1,o,"Air");return{ops:n,rot:i,mirX:r,mirZ:s,add:l,both:a,four:c,deck:u}}function frame(e,t,o,n){for(const i of n){for(const n of[-1,t]){
-e(i,5,n,i,o,n,"White Concrete");e(n,5,i,n,o,i,"White Concrete")}e(i,o,-1,i,o,t,"White Concrete")}}function towerPlan(){const e=STAGES.tower.size
-;const{ops:t,rot:o,mirX:n,mirZ:i,add:r,both:s,four:l,deck:a}=draft(e,STAGES.tower.height);r(0,-1,0,e-1,-1,e-1,"Cyan Neon");r(1,-1,1,e-2,-1,e-2,"Light Gray Concrete");for(let t=4;t<e-4;t+=8){
-r(t,-1,1,t,-1,e-2,"White Concrete");r(1,-1,t,e-2,-1,t,"White Concrete")}r(11,-1,11,28,-1,28,"White Concrete");r(12,-1,12,27,-1,27,"Gray Concrete");frame(r,e,STAGES.tower.height,[-1,7,15,24,32,e])
-;a(r,13,13,26,26,4,"Cyan Concrete","Cyan Neon");a(r,15,15,24,24,9,"Yellow Concrete","Yellow Neon");a(r,17,17,22,22,14,"Red Concrete","Red Neon");l(13,0,13,13,3,13,"White Concrete")
-;l(15,5,15,15,8,15,"White Concrete");l(17,10,17,17,13,17,"White Concrete");s(24,4,19,25,4,20,"Air");s(19,9,22,20,9,23,"Air");r(18,0,18,21,13,21,"White Concrete")
+;const n=lp(LOBBY+1.5,LOBBY_H+1,LOBBY+1.5);for(let t=0;t<3;t++)if(e.pos[t]<o[t]||e.pos[t]>n[t])return holdAt(e,lp(...LOBBY_SPAWN),true)}const ROOM={at:CFG.practice,size:24,
+height:Math.max(14,CFG.ceiling.practice),spawn:[12,0,20.5]};const DUMMY_SPOTS=[{name:"練習人形 A",p:[10,0,11.5]},{name:"練習人形 B",p:[14,0,11.5]},{name:"動く人形",p:[12,0,7.5],walk:3.5}]
+;function enterPractice(e,t){if(e.inMatch)return say(e,"試合中は入れません",COL.gray);if(!mapReady||build)return say(e,"マップの準備中です",COL.gray);if(e.practice){if(t&&t!==e.mKit){armKit(e,t);practiceTools(e)
+;small(e,KITS[t].name+" に変更",KITS[t].color)}return}const o=call("getClientOption",e.id,"creative")===true;Object.assign(e,freshMatchState(t||e.kit));e.practice=true;e.creative=o;readyBody(e);armKit(e)
+;practiceTools(e);setRole(e,"practice");holdAt(e,at(ROOM.at,ROOM.spawn[0]-2+all().indexOf(e)%5,ROOM.spawn[1],ROOM.spawn[2]),true);call("setCameraDirection",e.id,[0,0,-1])
+;big(e,"練習部屋",COL.green,48,1500);say(e,"能力のアイテムは右クリックで使います。常時型のKitは、空中でもう一度ジャンプすると移動技が出ます。Kitは持っていない物も選べます。試合が始まると自動で移動します。",COL.gray)}function practiceTools(e){
+call("setItemSlot",e.id,2,"Gold Coin",null,{customDisplayName:"Kitを変える",customDescription:"右クリックで開く"});call("setItemSlot",e.id,3,"Red Concrete",null,{customDisplayName:"ロビーへ戻る",
+customDescription:"右クリックで戻る"});refreshPracticeShop(e);applyLook(e);e.hudDirty=true}function quitPractice(e){if(!e.practice)return;e.practice=false
+;if(e.creative)call("setClientOption",e.id,"creative",true)}function makeDummies(){clearDummies();dummies=DUMMY_SPOTS.map(e=>{const t=at(ROOM.at,...e.p)
+;const o=call("attemptCreateMeshEntity","Person",{size:1,pose:"standing",textures:{head:"trader_blue"}},e.name);if(o)call("setPosition",o,t[0],t[1],t[2]);return{id:o,dummy:true,name:e.name,home:t,
+walk:e.walk||0,step:0,pos:t.slice(),vel:null,homeAt:0,slowMul:1,slowUntil:0,safeUntil:0,noTouchUntil:0,touchedAt:0,tag:""}}).filter(e=>e.id)}function clearDummies(){const e=DUMMY_SPOTS.map(e=>e.name)
+;for(const t of call("getEntitiesInRect",at(ROOM.at,-1,-1,-1),at(ROOM.at,ROOM.size,ROOM.height,ROOM.size))||[]){if(!P[t]&&e.indexOf(String(call("getEntityName",t)))>=0)call("deleteMeshEntity",t)}
+dummies=[]}function moveDummy(e,t){e.pos=t.slice();e.vel=null;e.homeAt=now()+3e3;call("setPosition",e.id,t[0],t[1],t[2])}function tickDummy(e){const t=now();const o=e.slowUntil>t;if(e.vel){
+e.vel[1]-=CFG.gravity*.05;for(const t of[0,2,1]){const o=e.pos.slice();o[t]+=e.vel[t]*.05;if(inArena(o,.3,ROOM)&&bodyFree(o))e.pos=o;else{if(t===1&&e.vel[1]<0)e.vel[0]=e.vel[2]=0;e.vel[t]=0}}
+call("setPosition",e.id,e.pos[0],e.pos[1],e.pos[2])}else if(e.walk&&!e.homeAt){e.step+=.045*(o?e.slowMul:1);e.pos=[e.home[0]+Math.sin(e.step)*e.walk,e.home[1],e.home[2]]
+;call("setPosition",e.id,e.pos[0],e.pos[1],e.pos[2])}if(e.homeAt&&t>=e.homeAt){preset("whiteFirecrackerSmall",e.pos);moveDummy(e,[e.home[0]+Math.sin(e.step)*e.walk,e.home[1],e.home[2]]);e.homeAt=0}
+const n=o?"鈍足 "+((e.slowUntil-t)/1e3).toFixed(1)+"秒":"近づくとタッチの練習";if(n!==e.tag){e.tag=n;call("setTargetedPlayerSettingForEveryone",e.id,"nameTagInfo",{content:[txt(e.name,COL.white)],
+subtitle:[txt(n,o?COL.gold:COL.gray)]},true)}}function tickPractice(){const e=trainees();if(!e.length){if(dummies.length)clearDummies();return}if(!dummies.length){const e=at(ROOM.at,...ROOM.spawn)
+;if(tickN%20!==0||!call("isBlockInLoadedChunk",fl(e[0]),e[1],fl(e[2])))return;makeDummies()}for(const e of dummies)guard("dummy",()=>tickDummy(e));for(const t of e){if(t.hold)continue
+;guard("practice",()=>tickKit(t));for(const e of dummies){if(now()-e.touchedAt<1500||!closeEnough(t,e))continue;e.touchedAt=now();hitFx(e.pos,"redFirecrackerSmall","exp_levelup",.6,1.2)
+;big(t,"タッチ!",COL.red,36);refund(t)}}}function draft(e,t){const o=e-1;const n=[];const i=e=>[o-e[3],e[1],o-e[5],o-e[0],e[4],o-e[2],e[6]];const r=e=>[o-e[3],e[1],e[2],o-e[0],e[4],e[5],e[6]]
+;const s=e=>[e[0],e[1],o-e[5],e[3],e[4],o-e[2],e[6]];const l=(...e)=>n.push(e);const a=(...e)=>n.push(e,i(e));const c=(...e)=>n.push(e,r(e),s(e),i(e));const u=(e,t,o,n,i,r,s,l)=>{e(t,r,o,n,r,i,l)
+;e(t+1,r,o+1,n-1,r,i-1,s)};l(-1,-1,-1,e,t,e,"Light Blue Glass");l(-1,-1,-1,e,4,e,"Gray Concrete");l(0,0,0,o,t-1,o,"Air");return{ops:n,rot:i,mirX:r,mirZ:s,add:l,both:a,four:c,deck:u}}
+function frame(e,t,o,n){for(const i of n){for(const n of[-1,t]){e(i,5,n,i,o,n,"White Concrete");e(n,5,i,n,o,i,"White Concrete")}e(i,o,-1,i,o,t,"White Concrete")}}function towerPlan(){
+const e=STAGES.tower.size;const{ops:t,rot:o,mirX:n,mirZ:i,add:r,both:s,four:l,deck:a}=draft(e,STAGES.tower.height);r(0,-1,0,e-1,-1,e-1,"Cyan Neon");r(1,-1,1,e-2,-1,e-2,"Light Gray Concrete")
+;for(let t=4;t<e-4;t+=8){r(t,-1,1,t,-1,e-2,"White Concrete");r(1,-1,t,e-2,-1,t,"White Concrete")}r(11,-1,11,28,-1,28,"White Concrete");r(12,-1,12,27,-1,27,"Gray Concrete")
+;frame(r,e,STAGES.tower.height,[-1,7,15,24,32,e]);a(r,13,13,26,26,4,"Cyan Concrete","Cyan Neon");a(r,15,15,24,24,9,"Yellow Concrete","Yellow Neon");a(r,17,17,22,22,14,"Red Concrete","Red Neon")
+;l(13,0,13,13,3,13,"White Concrete");l(15,5,15,15,8,15,"White Concrete");l(17,10,17,17,13,17,"White Concrete");s(24,4,19,25,4,20,"Air");s(19,9,22,20,9,23,"Air");r(18,0,18,21,13,21,"White Concrete")
 ;for(const e of[2,7,12])r(18,e,18,21,e,21,"Light Blue Neon");for(let e=0;e<5;e++){s(11,Math.max(0,e-1),14+e*2,12,e,15+e*2,"Light Gray Concrete")
 ;s(15+e*2,Math.max(5,4+e),13,16+e*2,5+e,14,"Light Gray Concrete")}for(const[e,t,o]of[[15,16,10],[17,18,11],[19,19,12],[20,20,13],[21,22,14]]){s(15,Math.max(10,o-1),e,16,o,t,"Light Gray Concrete")}
 l(8,0,8,10,17,10,"White Concrete");a(l,7,7,11,11,8,"White Concrete","Purple Neon");l(8,13,8,10,13,10,"Purple Neon");l(8,17,8,10,17,10,"Purple Neon");l(9,17,9,9,17,9,"White Concrete")
@@ -437,7 +439,7 @@ l(8,0,8,10,17,10,"White Concrete");a(l,7,7,11,11,8,"White Concrete","Purple Neon
 ;t(8,-1,6,15,-1,13,"Gray Concrete");t(1,0,8,1,8,13,"Purple Concrete");t(6,0,8,6,8,13,"Purple Concrete");t(1,8,8,1,8,13,"Purple Neon");t(6,8,8,6,8,13,"Purple Neon")
 ;o(t,1,14,6,17,8,"Purple Concrete","Purple Neon");o(t,19,3,22,6,4,"Red Concrete","Red Neon");o(t,19,9,22,12,7,"Red Concrete","Red Neon");o(t,19,15,22,18,10,"Red Concrete","Red Neon")
 ;t(1,0,3,2,0,4,"Yellow Concrete");t(1,0,1,2,1,2,"Yellow Concrete");t(5,2,1,6,2,2,"Yellow Neon");t(9,3,1,10,3,2,"Yellow Neon");t(13,4,1,14,4,2,"Yellow Neon");t(17,4,1,18,4,2,"Yellow Neon")
-;t(17,0,20,17,0,20,"Strong Jump Pad");return e}const SPAWN_BLOCK="Lime Neon";function lobbyPlan(){const e=[];const t=(...t)=>e.push(t);const o=LOBBY;t(-1,-1,-1,o,LOBBY_H,o,"Glass")
+;t(17,0,20,17,0,20,"Strong Jump Pad");return e}const SPAWN_BLOCK="Magenta Neon";function lobbyPlan(){const e=[];const t=(...t)=>e.push(t);const o=LOBBY;t(-1,-1,-1,o,LOBBY_H,o,"Glass")
 ;t(-1,-1,-1,o,0,o,"White Concrete");t(0,0,0,o-1,LOBBY_H-1,o-1,"Air");for(const e of[-1,o])for(const n of[-1,o])t(e,0,n,e,LOBBY_H,n,"White Concrete");for(const e of[7,14]){
 t(e,LOBBY_H,-1,e,LOBBY_H,o,"White Concrete");t(-1,LOBBY_H,e,o,LOBBY_H,e,"White Concrete")}for(const e of[0,o-1])for(const n of[0,o-1]){t(e,0,n,e,LOBBY_H-1,n,"White Concrete")
 ;t(e,3,n,e,3,n,"Cyan Neon")}t(0,-1,0,o-1,-1,o-1,"Cyan Neon");t(1,-1,1,o-2,-1,o-2,"White Concrete");t(3,-1,10,18,-1,11,"Gray Concrete");t(6,-1,5,15,-1,14,"Gray Concrete")
@@ -464,7 +466,7 @@ const e=now();if(!build.waitSince){build.waitSince=e;build.moved=false;return}co
 ;holdAt(t,[(o.a[0]+o.b[0])/2,o.b[1]+3,(o.a[2]+o.b[2])/2])}if(e-build.waitSince>CFG.chunkWaitMs){build.jobs.shift();build.skipped+=o.n-o.i;build.done+=o.n-o.i;build.waitSince=0}}function finishBuild(){
 const e=build;build=null;const t=P[e.by];mapPartial=e.skipped>0;if(e.skipped){if(t){release(t);say(t,"一部のチャンクが読み込まれず、"+e.skipped+" マスを飛ばしました。もう一度 !buildmap を実行してください。",COL.red)}}else{mapReady=true
 ;call("setLobbyDbValue","pta_map",mapKey());sayAll("マップ完成! ("+e.placed+" ブロックを設置)",COL.green)}removeNpc();if(mapReady)for(const e of all())enterLobby(e)}
-const mapKey=()=>[MAP_VERSION].concat(...[CFG.arena,CFG.lobby,CFG.box,CFG.shaft,CFG.practice].map(e=>Object.keys(e).map(t=>e[t]))).join(",");function checkMap(){if(mapReady||build)return
+const mapKey=()=>[MAP_VERSION].concat(...[CFG.arena,CFG.lobby,CFG.box,CFG.shaft,CFG.practice,CFG.ceiling].map(e=>Object.keys(e).map(t=>e[t]))).join(",");function checkMap(){if(mapReady||build)return
 ;const e=mapReady;mapReady=guard("map",()=>api.getLobbyDbValue("pta_map")===mapKey(),false);if(!mapReady&&!mapPartial){const e=lp(LOBBY_SPAWN[0],-1,LOBBY_SPAWN[2])
 ;if(call("isBlockInLoadedChunk",fl(e[0]),e[1],fl(e[2]))&&call("getBlock",fl(e[0]),e[1],fl(e[2]))===SPAWN_BLOCK)mapReady=true}if(mapReady&&e!==null)for(const e of all())enterLobby(e)}
 function mapLost(){mapReady=false;call("setLobbyDbValue","pta_map","");for(const e of all()){e.ready=false;quitPractice(e);if(!e.hold)continue;release(e);teleport(e,e.joinPos)
@@ -493,10 +495,10 @@ if(e.flashUntil<now())e.flashUntil=0;guard("hud",()=>updateHud(e))}}})};onPlayer
 ;onPlayerDamagingOtherPlayer=(e,t)=>{guard("hit",()=>tryTouch(P[e],P[t],"hit"));return"preventDamage"};onPlayerReceivingKnockback=()=>0;onAttemptKillPlayer=e=>{guard("kill",()=>{const t=P[e]
 ;if(!t)return;call("setHealth",e,100);if(playing(t)){slow(t,.5,1500);big(t,"着地失敗!",COL.red,32);sound(t,"fallsmall",.8,.8)}});return"preventDeath"}
 ;onRespawnRequest=()=>mapReady?lp(...LOBBY_SPAWN):undefined;function rightClick(e,t){const o=P[e];if(!o)return;const n=call("getSelectedInventorySlotI",e)
-;if(o.practice&&n===1)return openShop(o,"practice");if(o.practice&&n===2)return enterLobby(o);if(o.inMatch||o.practice)return useSkill(o);if(!mapReady)return
+;if(o.practice&&n===2)return openShop(o,"practice");if(o.practice&&n===3)return enterLobby(o);if(o.inMatch||o.practice)return useItem(o,n===0&&byItem(KITS[o.mKit])?"main":"sub");if(!mapReady)return
 ;const i=t&&NPCS.filter(e=>npcIds[e.key]===t)[0]||LOBBY_ITEMS[n];if(!i)return;if(i.run)i.run(o);else openShop(o,i.page)}onPlayerAltAction=(e,t,o,n,i,r)=>{guard("alt",()=>rightClick(e,r))}
 ;onPlayerClick=(e,t,o,n,i,r,s)=>{if(t)guard("click",()=>rightClick(e,s))};onPlayerPressedButton=(e,t)=>{guard("button",()=>{if(!playing(P[e]))return;if(t==="main")moveButton(P[e])
-;if(t==="sub")useSkill(P[e])})};onPlayerJump=e=>{guard("jump",()=>{if(P[e])onJump(P[e])})};onBlockStandStart=(e,t,o,n,i)=>{if(i!=="Block of Emerald")return;guard("stand",()=>{const i=P[e]
+;if(t==="sub")useItem(P[e],"sub")})};onPlayerJump=e=>{guard("jump",()=>{if(P[e])onJump(P[e])})};onBlockStandStart=(e,t,o,n,i)=>{if(i!=="Block of Emerald")return;guard("stand",()=>{const i=P[e]
 ;if(playing(i)&&temps.some(e=>e.kind==="pad"&&e.cells.some(e=>e[0]===t&&e[1]===o&&e[2]===n)))bounce(i)})};onPlayerBoughtShopItem=(e,t,o)=>{guard("shop",()=>{const n=P[e];if(!n)return
 ;if(t==="kit")chooseKit(n,o);if(BALLOTS[t])vote(n,t,o);if(t==="title")chooseTitle(n,o);if(t==="practice"&&KITS[o])enterPractice(n,o)})};onPlayerAttemptChangeBlock=e=>{
 const t=guard("change",()=>!!P[e]&&isBuilder(P[e]),false);if(!t)return"preventChange"};onPlayerDropItem=e=>{if(mapReady)return"preventDrop"};onEntityDeleted=e=>{

@@ -56,8 +56,9 @@ const st = (s, id, expr) => s.eval(`P["${id}"].${expr}`)
 const role = (s, r) => Object.keys(s.players).filter((id) => st(s, id, "role") === r)
 const put = (s, id, x, y, z) => { s.players[id].pos = [x, 120 + y, z]; s.players[id].vel = [0, 0, 0]; s.eval(`P["${id}"].pos = [${x}, ${120 + y}, ${z}]`) }
 const near = (s, a, b) => { const p = s.players[b].pos; put(s, a, p[0] + 0.7, p[1] - 120, p[2]) }
-// slot 0 = 空中ジャンプの移動技、1 = 右クリックのスキル
-const act = (s, id, slot) => (slot ? s.use(id, 0) : s.airJump(id))
+// slot 0 = 通常能力 (アイテム型は 1 番の右クリック、常時型は空中ジャンプ)、1 = スキル
+const itemKit = (s, id) => s.eval(`byItem(KITS[P["${id}"].mKit])`)
+const act = (s, id, slot) => (itemKit(s, id) ? s.use(id, slot) : slot ? s.use(id, 0) : s.airJump(id))
 const RUN = 1.3   // CFG.runSpeed
 // 全員を離れた場所に置く (近距離判定で勝手にタッチが起きないように)
 const spread = (s, ids) => ids.forEach((id, i) => put(s, id, 2.5 + (i % 6) * 6.5, 0, i < 6 ? 3.5 : 36.5))
@@ -319,20 +320,20 @@ test("練習部屋: 入り方・表示・持っていないKit・出口", () => 
   assert.match(p.text.RightInfoText, /練習部屋/)
   assert.match(p.tag, /\[練習\]/)
   assert.strictEqual(s.eval("dummies.length"), 3)
-  assert.strictEqual(p.inv[0].item, "Cotton")
+  assert.ok(p.inv[0].item === "Copper Wire" && p.inv[1].item === "Cotton")
   // 持っていない Kit をショップから試せる。所持と装備は変わらない
-  s.use(me, 1)
+  s.use(me, 2)
   assert.strictEqual(p.opened, "practice")
   s.cb("onPlayerBoughtShopItem", me, "practice", "engineer", {})
   assert.strictEqual(st(s, me, "mKit"), "engineer")
-  assert.ok(p.shop.practice.engineer.isSelected && p.inv[1] && p.inv[2])
+  assert.ok(p.shop.practice.engineer.isSelected && p.inv[2] && p.inv[3])
   assert.strictEqual(st(s, me, "kit"), "spider")
   assert.ok(!st(s, me, "kits").includes("engineer"))
   // 装備の変更はその場で反映される
   s.say(me, "!kit spider")
-  assert.ok(st(s, me, "mKit") === "spider" && p.inv[0].item === "Cotton" && p.inv[2])
+  assert.ok(st(s, me, "mKit") === "spider" && p.inv[0].item === "Copper Wire" && p.inv[3])
   s.secs(0.5)
-  s.use(me, 2)
+  s.use(me, 3)
   s.secs(2)
   assert.strictEqual(st(s, me, "practice"), false)
   assert.ok(p.inv[0].item === "Gold Coin" && p.inv[4].item === "Iron Sword" && Math.abs(p.pos[0] - 53) < 3, String(p.pos))
@@ -428,7 +429,7 @@ test("練習部屋: 待機人数に入り、試合が始まると移動。試合
   s.secs(2)
   assert.match(s.players[late].text.RightInfoText, /次の試合から参加/)
   s.hit(late, ids[0]); s.hit(ids[0], late)
-  s.use(late, 0)
+  act(s, late, 0)
   assert.strictEqual(s.eval("temps.length"), 1)
   s.say(ids[0], "!stop")
   assert.strictEqual(s.players[ids[0]].opts.creative, true)
@@ -496,8 +497,8 @@ test("開始時: 鬼の人数・役割・移動停止・アイテム・速度・
     assert.ok(!s.players[r].effects.Speed)
     assert.ok(s.players[o].arrows.target && !s.players[r].arrows.target)
     assert.match(s.players[o].tag, /\[鬼\]/)
-    assert.strictEqual(s.players[o].inv[0].item, "Cotton")
-    assert.ok(!s.players[o].inv[1])
+    assert.strictEqual(s.players[o].inv[0].item, "Copper Wire")
+    assert.strictEqual(s.players[o].inv[1].item, "Cotton")
     assert.match(s.players[o].text.RightInfoText, /役割 {2}鬼/)
     clean(s)
   }
@@ -991,15 +992,53 @@ test("操作感: フックの狙い補助・照準の表示・途中で切り離
   assert.ok(st(s, me, "hookUntil") > s.t)
   s.step(5)
   assert.strictEqual(p.opts.crosshairText, "")
-  // 途中でもう一度押すと上へ跳ね、元の着地点へは引っ張られない
+  // 途中でもう一度使うと上へ跳ね、元の着地点へは引っ張られない
   const y = p.pos[1]
-  s.tapJump(me)
+  s.use(me, 0)
   assert.ok(p.vel[1] >= 9 && st(s, me, "hookUntil") === 0)
   s.step(4)
   assert.ok(p.pos[1] > y + 1)
   assert.ok(!Object.values(s.meshes).some((m) => m.type === "Box" && m.lost))
   s.secs(2)
   clean(s)
+})
+
+test("Kit の分類: アイテム型はアイテムだけ、常時型は空中ジャンプだけで通常能力が出る", () => {
+  const main = { spider: "Copper Wire", teleporter: "Moonstone", chrono: "Wood Clock", engineer: "Machine Parts" }
+  for (const kit of ["spider", "teleporter", "chrono", "engineer", "runner", "jumper", "ninja", "blaster"]) {
+    const { s, ids } = match(3, "infection", { kit })
+    spread(s, ids)
+    const me = role(s, "runner")[0], p = s.players[me]
+    put(s, me, 5.5, 0, 25.5); aim(s, me, [1, 0.4, 0])
+    s.secs(2)
+    s.eval("var log = [], fire0 = fire; fire = (s, slot, q) => { const ok = fire0(s, slot, q); log.push(slot + ok); return ok }")
+    const log = () => [...s.eval("log")].join()
+    const type = main[kit] ? "アイテム型" : "常時型"
+    assert.match(p.shop.kit[kit].customTitle, new RegExp(type))
+    if (main[kit]) {
+      assert.ok(p.inv[0].item === main[kit] && p.inv[1])
+      s.airJump(me)
+      assert.strictEqual(log(), "", kit + " ジャンプで能力が出た")
+      assert.strictEqual(p.opts.airJumpCount, 0)
+      s.until(() => p.ground, 5, "着地")
+      put(s, me, 5.5, 0, 25.5); s.step(3)
+      s.use(me, 0)
+      assert.strictEqual(log(), "maintrue", kit)
+      assert.ok(st(s, me, "cd").main > s.t && p.inv[0].customAttributes.bar.fraction < 1)
+      // 待ち時間が終わる直前の入力は、終わった瞬間に出る
+      s.eval(`P["${me}"].hookUntil = 0; P["${me}"].cd.main = now() + 150; P["${me}"].lastAlt = 0`)
+      s.use(me, 0)
+      assert.strictEqual(st(s, me, "buffer"), "main")
+    } else {
+      assert.ok(p.inv[0] && !p.inv[1])
+      s.use(me, 0)
+      assert.ok(!/main/.test(log()), kit + " 右クリックで通常能力が出た")
+      s.until(() => p.ground, 5, "着地"); s.step(3)
+      s.airJump(me)
+      assert.match(log(), /maintrue$/, kit)
+    }
+    clean(s)
+  }
 })
 
 test("操作感: 地上のジャンプでは技が出ない・通知の遅れや欠けに強い・使い切ったら普通の空中ジャンプも出ない", () => {
@@ -1028,14 +1067,6 @@ test("操作感: 地上のジャンプでは技が出ない・通知の遅れや
   r.s.tapJump(r.me)
   assert.ok(r.p.vel[1] < vy && st(r.s, r.me, "airMoves") === 1)
   clean(r.s)
-  // 届かないフックを連打しても浮き続けられない
-  r = ability("spider", 1, [20.5, 0, 36.5], [1, 0, 0])
-  r.s.eval("findHook = () => null")
-  let top = 0
-  for (let i = 0; i < 100; i++) { r.p.jump = i % 2 === 0; r.s.step(); top = Math.max(top, r.p.pos[1] - 120) }
-  assert.ok(top < 5, "空振りで浮いた " + top)
-  // 右クリックは、どの場所を持っていてもスキルだけ。移動技は出ない
-  assert.strictEqual(st(r.s, r.me, "cd").main, 0)
 })
 
 test("操作感: 高速ですれ違ってもタッチになる・遠ければならない", () => {
@@ -1290,7 +1321,7 @@ test("通し: 8人の自動プレイで4モードを3ステージ", () => {
         p.move = [p.dir[0], p.dir[2]]
       }
       p.jump = Math.random() < 0.3
-      if (Math.random() < 0.03) s.use(id, 0)
+      if (Math.random() < 0.05) s.use(id, Math.random() < 0.6 ? 0 : 1)
       assert.ok(s.eval(`inArena([${p.pos}], -0.01)`), "脱走 " + s.eval("stage.name") + " " + p.pos)
     }
   }
