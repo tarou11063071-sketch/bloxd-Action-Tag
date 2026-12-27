@@ -85,7 +85,7 @@ test("貼り付け用の world-code.js が最新で、長すぎない", () => {
   const out = read("world-code.js")
   const hash = require("crypto").createHash("sha256").update(read("index.js")).digest("hex").slice(0, 12)
   assert.ok(out.includes("(" + hash + ")"), "index.js を変えたら node build.js を実行する")
-  assert.ok(out.length < 110000, "長すぎる " + out.length)   // 長いほど貼り付けに失敗しやすいので、短く保つ
+  assert.ok(out.length < 400000, "長すぎる " + out.length)   // World Code の上限は 512,000 文字
 })
 
 test("建築: 完成・上限・ロビー到着", () => {
@@ -1237,6 +1237,99 @@ test("罠師: 罠は敵に見えず、同時に3個まで。かかると光っ�
   clean(s)
 })
 
+const JP = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/
+// 英語の人に届く文字を集め、日本語が残っていたら失敗させる
+function watchEnglish(s) {
+  const seen = new Set()
+  const walk = (v) => {
+    if (typeof v === "string") {
+      if (v === "日本語") return   // 言語の名前だけは、その言語で書く
+      assert.ok(!JP.test(v), "英語の人に日本語が届いた: " + v)
+      if (/[A-Za-z]/.test(v)) seen.add(v)
+    } else if (v && typeof v === "object") Object.values(v).forEach(walk)
+  }
+  const calls = s.eval("TEXT_CALLS")
+  s.onCall = (name, args) => { if (calls[name] && s.eval(`(P["${args[0]}"] || {}).lang`) === "en") walk(args.slice(1)) }
+  return seen
+}
+// 名札などの、見る人ごとの文字
+const shows = (s, viewer, target, key) => JSON.stringify(((s.players[viewer].sees[target] || {})[key]) || (s.players[target] || s.meshes[target]).set[key])
+
+test("言語: コードの中の日本語がすべて訳されている", () => {
+  const { s } = lobby(1)
+  const code = SRC.slice(0, SRC.indexOf("words:")) + SRC.slice(SRC.indexOf("最初の文字ごとに") > 0 ? SRC.indexOf("最初の文字ごとに") : SRC.indexOf("cached"))
+  // ほかの語句とつなげてから訳す切れ端
+  const parts = ["番のアイテム: ", "日本語", " が", "「", "人を", "引き寄せた!", "押し返した!", "開く", "入る", "右クリックで", "！"]
+  let n = 0
+  for (const line of code.split("\n")) {
+    if (/^\s*\/\//.test(line)) continue
+    for (const m of line.replace(/\s\/\/ .*$/, "").matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+      const t = JSON.parse(m[0])
+      if (!JP.test(t) || parts.includes(t)) continue
+      n++
+      assert.ok(!JP.test(s.eval("tr")("en", t)), "訳が無い: " + t + " -> " + s.eval("tr")("en", t))
+    }
+  }
+  assert.ok(n > 300, "調べた数が少ない " + n)
+  const words = s.eval("LANGS.en.words")
+  for (const w in words) assert.ok(!JP.test(words[w]), "訳に日本語がある " + w)
+  // 組み合わせた文
+  for (const [a, b] of [
+    ["マグネット はあと 120 コイン必要です", "Magnet needs 120 more coins"], ["Bob が称号【初勝利】を獲得!", "Bob earned the title [First Win]!"], ["あと2人で開始", "Need 2 more to start"],
+    ["Bob がモード「氷鬼」に投票 (3票)", 'Bob voted for mode "Freeze Tag" (3 votes)'], ["3人を引き寄せた!", "3 pulled in!"], ["コイン", "Coins"], ["Bob が Ann を救出", "Bob freed Ann"],
+    ["アイスブリッジ  あと 1.2秒", "Ice Bridge  ready in 1.2s"], ["右クリックで開く", "Right-click to open"], ["爆発まで 12秒", "Explodes in 12s"], ["hello", "hello"], ["2番のアイテム: 磁場", "Slot 2: Magnetic Field"],
+  ]) assert.strictEqual(s.eval("tr")("en", a), b)
+})
+
+test("言語: 初回に選ぶ画面・人ごとの切り替え・保存・選び直し", () => {
+  const { s, ids } = lobby(2)
+  const [a, b] = ids, p = s.players[a]
+  s.secs(3)
+  assert.strictEqual(p.opened, "language", "最初に選ぶ画面が出ない")
+  assert.strictEqual(p.inv[8].customDisplayName, "言語 / Language")
+  assert.strictEqual(p.shop.language.en.customTitle, "English")
+  p.opened = ""
+  s.use(a, 8)
+  assert.strictEqual(p.opened, "language")
+  const seen = watchEnglish(s)
+  s.cb("onPlayerBoughtShopItem", a, "language", "en", {})
+  s.secs(1.2)
+  assert.strictEqual(p.inv[0].customDisplayName, "Kit Shop"); assert.strictEqual(p.inv[8].customDisplayName, "Language")
+  assert.match(p.text.RightInfoText, /Mode {2}Lobby[^]*Title {2}Rookie[^]*Coins {2}0/)
+  assert.match(p.shop.kit.trapper.customTitle, /^Trapper \[Item\] {2}300 coins$/)
+  assert.match(p.shop.kit.jumper.description, /^Jump in the air: Hop Boost \(per landing: 2x\)/)
+  assert.ok(p.pages.mode.customTitle === "Mode Vote" && p.opts.lobbyLeaderboardInfo.coins.displayName === "Coins")
+  assert.ok(p.shop.language.en.isSelected && p.shop.language.en.buyButtonText === "Selected" && !p.shop.language.ja.isSelected)
+  // もう 1 人は日本語のまま。名札と NPC は見る人の言語で出る
+  assert.match(s.players[b].text.RightInfoText, /モード/)
+  assert.match(shows(s, a, b, "nameTagInfo"), /Rookie/); assert.match(shows(s, b, a, "nameTagInfo"), /新人/)
+  assert.match(shows(s, a, b, "lobbyLeaderboardValues"), /Waiting/)
+  const npc = Object.keys(s.meshes).filter((m) => s.meshes[m].name === "投票所")[0]
+  assert.match(shows(s, a, npc, "nameTagInfo"), /Voting/); assert.match(shows(s, b, npc, "nameTagInfo"), /投票所/); assert.match(shows(s, a, npc, "interactionPrompt"), /Vote for/)
+  // 途中から入った人の名札も英語で見え、入り直しても英語のまま、選ぶ画面は出ない
+  const c = s.join("Late"); s.secs(3)
+  assert.match(shows(s, a, c, "nameTagInfo"), /Rookie/)
+  s.leave(a); s.secs(1)
+  const again = s.join(p.name); s.secs(3)
+  assert.strictEqual(st(s, again, "lang"), "en", "選んだ言語が残らない")
+  assert.notStrictEqual(s.players[again].opened, "language", "選んだ人にまた選ぶ画面が出た")
+  assert.match(shows(s, again, b, "nameTagInfo"), /Rookie/)
+  // 練習部屋・人形・能力・コマンド
+  s.say(again, "!practice spider"); s.secs(2)
+  assert.strictEqual(s.players[again].inv[0].customDisplayName, "Spider Hook")
+  const doll = Object.keys(s.meshes).filter((m) => s.meshes[m].name === "練習人形 A")[0]
+  assert.match(shows(s, again, doll, "nameTagInfo"), /Dummy A/)
+  for (const m of ["!help", "!stats", "!kit", "!afk", "!coins", "!vote", "!nothing", "!start 9"]) s.say(again, m)
+  s.say(again, "!lang 日本語")
+  assert.strictEqual(s.players[again].inv[0].customDisplayName, "スパイダー・フック")
+  s.secs(1.2)
+  assert.match(s.players[again].text.RightInfoText, /練習部屋/); assert.match(shows(s, again, doll, "nameTagInfo"), /練習人形/)
+  s.say(again, "!lang en")
+  assert.strictEqual(s.players[again].inv[0].customDisplayName, "Spider Hook")
+  assert.ok(seen.size > 100)
+  clean(s)
+})
+
 test("能力: 押しっぱなしで連打表示しない・ボタン・落下", () => {
   const { s, ids } = match(2, "infection", { kit: "runner" })
   spread(s, ids)
@@ -1630,6 +1723,8 @@ test("通し: 15人の自動プレイで4モードを3ステージ", () => {
   const { s, ids } = lobby(15, { real: true })
   const kits = s.eval("KIT_KEYS")
   ids.forEach((id, i) => s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${kits[i]}"`))
+  const seen = watchEnglish(s)
+  ids.forEach((id, i) => { if (i % 2) s.say(id, "!lang en") })   // 半分の人は英語
   s.eval("var uses = {}, fire0 = fire; fire = (s, slot, q) => { const ok = fire0(s, slot, q); if (ok) uses[s.mKit + slot] = (uses[s.mKit + slot] || 0) + 1; return ok }")
   s.bot = () => {
     if (s.eval("!M || M.phase !== 'play'")) return
@@ -1663,6 +1758,8 @@ test("通し: 15人の自動プレイで4モードを3ステージ", () => {
     assert.strictEqual(s.world.size, w.size, "試合後にブロックが残った")
   }
   clean(s)
+  if (process.env.SHOW) console.log([...seen].sort().join("\n"))
+  console.log("    英語で届いた文字: " + seen.size + " 種類")
   assert.strictEqual(ends, 12)
   assert.ok(Object.values(s.meshes).every((m) => s.eval("NPCS").some((n) => n.name === m.name)), "残像やワイヤーが残った")
   assert.ok(ids.every((id) => st(s, id, "st.games") === 12))

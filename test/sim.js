@@ -57,6 +57,7 @@ class Sim {
           for (const a of args) this.maxArg = Math.max(this.maxArg, bytes(a))
           try {
             for (const a of args) need(bytes(a) < MAX_ARG, "引数が大きすぎる " + bytes(a) + " " + name)
+            if (this.onCall) this.onCall(name, args)
             return api[name](...args)
           } catch (e) { this.problems.push(name + ": " + e.message); throw e }
         }
@@ -133,6 +134,15 @@ class Sim {
         const e = en(id)
         if (k === "nameTagInfo") { if (v.content) e.tag = styled(v.content); if (v.subtitle) styled(v.subtitle) }
         e.set[k] = v
+        for (const o of Object.values(s.players)) if (o.sees[id]) delete o.sees[id][k]   // 全員あての設定は、個別の設定を上書きする
+      },
+      setOtherEntitySetting: (id, t, k, v) => {
+        need(SETS.entity.has(k), "entity " + k)
+        need(v !== undefined, "entity が undefined " + k)
+        en(t)
+        if (k === "nameTagInfo") { if (v.content) styled(v.content); if (v.subtitle) styled(v.subtitle) }
+        const o = pl(id).sees
+        o[t] = { ...o[t], [k]: v }
       },
       updateEntityNodeMeshAttachment: (id, node, type, o) => {
         need(["TorsoNode", "HeadMesh", "ArmRightMesh", "ArmLeftMesh", "LegLeftMesh", "LegRightMesh"].includes(node), "node " + node)
@@ -181,7 +191,7 @@ class Sim {
         for (const f of Object.keys(it)) need(["image", "canBuy", "isSelected", "sortPriority", "customTitle", "buyButtonText", "description"].includes(f), "shop " + f)
         const p = pl(id); (p.shop[c] = p.shop[c] || {})[k] = it
       },
-      configureShopCategoryForPlayer: (id) => { pl(id) },
+      configureShopCategoryForPlayer: (id, c, o) => { pl(id).pages[c] = o },
       openShop: (id, t, c) => { pl(id).opened = c },
       setCurrency: (id, k, o) => { need(num(o.amount) && o.icon, "currency"); pl(id).currency = o.amount },
       setCurrencyAmount: (id, k, n) => { need(pl(id).currency !== undefined && num(n), "currency"); pl(id).currency = n },
@@ -196,7 +206,7 @@ class Sim {
     const id = "p" + this.nextId++
     this.players[id] = {
       id, name, dbId: "db_" + name, pos: o.pos || [100, 5, 100], vel: [0, 0, 0], dir: [0, 0, 1], move: [0, 0], jump: false, ground: true, airJumps: 0,
-      opts: { creative: !!o.creative }, text: {}, set: {}, nodes: {}, effects: {}, inv: {}, slot: 0, arrows: {}, shop: {}, hp: 100, fallFrom: 0, teleports: 0, dbBroken: !!o.dbBroken,
+      opts: { creative: !!o.creative }, text: {}, set: {}, nodes: {}, effects: {}, inv: {}, slot: 0, arrows: {}, shop: {}, pages: {}, sees: {}, hp: 100, fallFrom: 0, teleports: 0, dbBroken: !!o.dbBroken,
     }
     this.cb("onPlayerJoin", id, false)
     return id

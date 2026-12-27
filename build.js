@@ -1,6 +1,6 @@
 // index.js から、World Code に貼り付ける短い版 world-code.js を作る。
 //   準備: npm install --no-save terser   実行: node build.js
-// 短いほうが貼り付けやすく、最後の行の目印で全部貼れたか確かめられる。先頭の CFG はそのまま残す。
+// 最後の行の目印で全部貼れたか確かめられる。先頭の CFG はそのまま残す。
 const fs = require("fs")
 const path = require("path")
 const crypto = require("crypto")

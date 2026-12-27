@@ -25,6 +25,7 @@ const CFG = {
   ceiling: { tower: 30, box: 22, shaft: 34, practice: 26, lobby: 12 },
 
   // --- 進行 ---
+  lang: "ja",            // まだ言語を選んでいない人の言語 ("ja" か "en")
   minPlayers: 2,
   lobbySec: 20,
   introSec: 4,           // ルール名 → 3 → 2 → 1 → START!
@@ -392,6 +393,9 @@ function noteErr(where, e) {
 }
 // API を安全に呼ぶ。演出が 1 つ失敗しても試合の進行は止めない
 function call(name, ...args) {
+  if (name === "deleteMeshEntity") delete shared[args[0]]
+  const s = TEXT_CALLS[name] && P[args[0]]
+  if (s && s.lang !== "ja") args = trAll(s.lang, args)   // 文字はすべてここで、受け取る人の言語にする
   try { return api[name](...args) } catch (e) { noteErr(name, e); return undefined }
 }
 function guard(where, fn, fallback) {
@@ -447,6 +451,480 @@ const trainees = () => all().filter((s) => s.practice)
 const targets = (s) => (s.practice ? dummies : players())
 
 // --- 文字 ---
+// --- 言語 ---
+// コードの中の文字は日本語で書き、送る直前に LANGS の words で置き換える。
+// 数字や名前と組み合わせた文も訳せるように、左から順に「いちばん長く一致する語句」を探す。
+// 言語を足すときは LANGS に同じ形で足す (test/run.js が訳し忘れを見つける)
+const TEXT_CALLS = { sendMessage: 1, sendFlyingMiddleMessage: 1, setClientOption: 1, setItemSlot: 1, createShopItemForPlayer: 1, configureShopCategoryForPlayer: 1, setDirectionArrow: 1, setOtherEntitySetting: 1 }
+const JP = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/
+const LANGS = {
+  ja: { name: "日本語", text: "画面の文字を日本語にする", done: "言語を日本語にしました" },
+  en: { name: "English", text: "画面の文字を英語にする", done: "言語を英語にしました", words: {
+    "増え鬼": "Infection",
+    "タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。": "Get tagged and you become a tagger. Runners win if anyone survives 120s.",
+    "タッチ成功!": "Tagged!",
+    "鬼になった!": "You are now a tagger!",
+    " が鬼になった": " became a tagger",
+    "逃走者の勝利!": "Runners win!",
+    "鬼の勝利!": "Taggers win!",
+    "爆弾鬼ごっこ": "Hot Potato",
+    "爆弾を押し付け合う。": "Pass the bomb to someone else. It blows up in ",
+    "秒で爆発して脱落。最後の1人が勝ち。": "s and the holder is out. Last one standing wins.",
+    "爆弾を渡した!": "Bomb passed!",
+    "爆弾を渡された!": "You got the bomb!",
+    " が爆弾持ち!": " has the bomb!",
+    " の勝利!": " wins!",
+    "氷鬼": "Freeze Tag",
+    "タッチされたら氷漬け。味方のタッチで復活。全員凍れば鬼の勝ち。": "Get tagged and you freeze. A teammate's touch frees you. Taggers win if everyone is frozen.",
+    "氷漬けにした!": "Frozen!",
+    "氷漬け!": "You are frozen!",
+    " が氷漬け": " was frozen",
+    "救出成功!": "Rescued!",
+    "復活!": "You are free!",
+    " が ": " freed ",
+    " を救出": "",
+    "王冠争奪戦": "Crown Tag",
+    "王冠を持つと1秒で1ポイント。タッチで奪い取れ。最多得点が勝ち。": "Hold the crown to earn 1 point per second. Tag to steal it. Most points wins.",
+    "王冠を奪った!": "You stole the crown!",
+    "王冠を奪われた!": "You lost the crown!",
+    " が王冠を奪った": " stole the crown",
+    "王冠はあなたのもの!": "The crown is yours!",
+    "待機中": "Waiting",
+    "練習中": "Practicing",
+    "[練習] ": "[Practice] ",
+    "不参加": "Sitting out",
+    "[不参加] ": "[Sitting out] ",
+    "鬼": "Tagger",
+    "[鬼] ": "[Tagger] ",
+    "逃走者にタッチしろ!": "Tag the runners!",
+    "逃走者": "Runner",
+    "鬼から逃げろ!": "Run from the taggers!",
+    "氷漬け": "Frozen",
+    "[氷漬け] ": "[Frozen] ",
+    "爆弾持ち (鬼)": "Bomb holder",
+    "[爆弾] ": "[Bomb] ",
+    "タッチして爆弾を渡せ!": "Tag someone to pass the bomb!",
+    "爆弾持ちから逃げろ!": "Run from the bomb holder!",
+    "王冠": "Crown",
+    "[王冠] ": "[Crown] ",
+    "王冠を守り抜け!": "Protect the crown!",
+    "挑戦者": "Challenger",
+    "王冠を奪い取れ!": "Steal the crown!",
+    "観戦": "Spectator",
+    "スパイダー": "Spider",
+    "落下ダメージ無効": "No fall damage",
+    "スパイダー・フック": "Spider Hook",
+    "見ている壁へ一気に飛ぶ (22ブロック)。飛行中にもう一度使うと切り離し": "Zip to the wall you are looking at (22 blocks). Use again in flight to let go",
+    "ウェブ・トラップ": "Web Trap",
+    "周囲6ブロックの敵を2.5秒 強スロー": "Heavily slows enemies within 6 blocks for 2.5s",
+    "テレポーター": "Teleporter",
+    "なし": "None",
+    "ショート・ブリンク": "Short Blink",
+    "見ている向きへ7ブロック瞬間移動": "Teleport 7 blocks where you are looking",
+    "スワップ": "Swap",
+    "見ている相手と位置を交換 (18ブロック)": "Swap places with the player you are looking at (18 blocks)",
+    "クロノ": "Chrono",
+    "タイムリワインド": "Time Rewind",
+    "3秒前の自分の位置へ戻る": "Return to where you were 3s ago",
+    "タイムストップ領域": "Time Stop Zone",
+    "周囲7ブロックの敵を2秒 スロー": "Slows enemies within 7 blocks for 2s",
+    "エンジニア": "Engineer",
+    "バウンスパッド": "Bounce Pad",
+    "足元に5秒残るジャンプ台を出して跳ねる": "Drop a jump pad that lasts 5s and bounce off it",
+    "スピードゲート": "Speed Gate",
+    "踏むと3秒加速する床を6秒設置": "Place a floor for 6s that speeds you up for 3s",
+    "フロスト": "Frost",
+    "アイスブリッジ": "Ice Bridge",
+    "前へ長い氷の道を4秒かけて大きく加速。地上なら坂、空中なら橋になる": "Lay a long ice path for 4s and speed up a lot. A ramp from the ground, a bridge in the air",
+    "氷結波": "Frost Wave",
+    "前方14ブロックの敵を3.5秒 強スロー": "Heavily slows enemies up to 14 blocks ahead for 3.5s",
+    "ガーディアン": "Guardian",
+    "ガードウォール": "Guard Wall",
+    "目の前に横5 高さ4の壁を4.5秒出して道をふさぐ": "Block the way with a wall 5 wide and 4 high for 4.5s",
+    "バリア": "Barrier",
+    "3.5秒間 タッチを受けず、足も速くなる": "Cannot be tagged for 3.5s, and you run faster",
+    "マグネット": "Magnet",
+    "マグネット・ダッシュ": "Magnet Dash",
+    "見ている相手や仲間へ一気に飛び、2.5秒加速 (26ブロック)": "Fly to the player you are looking at, then speed up for 2.5s (26 blocks)",
+    "磁場": "Magnetic Field",
+    "周囲13ブロックの敵を、追う側なら引き寄せ、逃げる側なら押し返す。さらに1.5秒スロー": "Pulls enemies within 13 blocks when chasing, pushes them away when running. Also slows them for 1.5s",
+    "グライダー": "Glider",
+    "グライド": "Glide",
+    "地上でも空中でも飛び立ち、4秒間、見ている向きへ速く滑空する": "Take off from the ground or the air and glide fast where you look for 4s",
+    "上昇気流": "Updraft",
+    "自分と周囲8ブロックの仲間をとても高く打ち上げ、4秒加速": "Launches you and teammates within 8 blocks very high, and speeds you up for 4s",
+    "ファントム": "Phantom",
+    "すり抜けダッシュ": "Phase Dash",
+    "前へ鋭く突進。目の前に壁があれば厚さ7ブロックまで通り抜ける": "Dash forward. Passes through walls up to 7 blocks thick",
+    "分身": "Decoys",
+    "分身を8体残し、自分は3秒 透明になって加速": "Leaves 8 decoys while you turn invisible and speed up for 3s",
+    "サンダー": "Thunder",
+    "急降下": "Dive",
+    "真下へ急降下 (地上なら跳び上がってから)。着地すると4秒大きく加速し、周囲6ブロックの敵を2秒 スロー": "Dive straight down (jumps first if on the ground). Landing speeds you up a lot for 4s and slows enemies within 6 blocks for 2s",
+    "落雷": "Lightning",
+    "見ている敵とその周囲5ブロックの敵を2.5秒 強スロー (26ブロック)": "Heavily slows the enemy you are looking at and enemies within 5 blocks of them for 2.5s (26 blocks)",
+    "罠師": "Trapper",
+    "移動が速い": "Fast runner",
+    "氷の罠": "Ice Trap",
+    "足元に敵には見えない罠を置く (同時に3個、4個目で古い物が消える)。近づいた敵は3秒 光って氷漬けになる": "Place a trap enemies cannot see (up to 3; a 4th replaces the oldest). Enemies who come close glow and freeze for 3s",
+    "一斉起爆": "Trigger All",
+    "置いた罠の周囲5ブロックにいる敵を氷漬けにする": "Freezes enemies within 5 blocks of your traps",
+    "ランナー": "Sprinter",   // 逃走者 (Runner) と区別する
+    "移動が少し速い": "Slightly faster",
+    "エアダッシュ": "Air Dash",
+    "見ている向きへ高速突進": "Dash fast where you are looking",
+    "オーバードライブ": "Overdrive",
+    "4秒間 大幅に加速": "Big speed boost for 4s",
+    "ジャンパー": "Jumper",
+    "ホップブースト": "Hop Boost",
+    "前へ大きく跳ねる3段ジャンプ": "A triple jump that leaps far forward",
+    "スーパージャンプ": "Super Jump",
+    "特大ジャンプ": "A huge jump",
+    "ニンジャ": "Ninja",
+    "壁キック / シャドウステップ": "Wall Kick / Shadow Step",
+    "壁際は壁キック (何度でも)、壁が無ければ高速ステップ": "Kick off walls (unlimited). With no wall, a quick step instead",
+    "煙玉": "Smoke Bomb",
+    "3秒間 透明 + 加速": "Invisible and faster for 3s",
+    "ブラスター": "Blaster",
+    "ロケット・ジャンプ": "Rocket Jump",
+    "爆風で前の上空へ飛ぶ": "Blast yourself up and forward",
+    "衝撃波": "Shockwave",
+    "周囲6ブロックの相手を吹き飛ばす": "Blows away players within 6 blocks",
+    "アイテム型": "Item",
+    "常時型": "Always on",
+    "1番のアイテム: ": "Slot 1: ",
+    "2番のアイテム: ": "Slot 2: ",
+    "秒)": "s)",
+    "空中でジャンプ: ": "Jump in the air: ",
+    " (着地するたび": " (per landing: ",
+    "回)": "x)",
+    "特性: ": "Passive: ",
+    "ネオンタワー": "Neon Tower",
+    "いちばん広いステージ。3階建ての塔と太い柱。5人以上向き。": "The largest stage. A three-story tower and thick pillars. Best with 5 or more.",
+    "クロスボックス": "Cross Box",
+    "中くらいの箱。橋と台を行き来する接近戦。2〜6人向き。": "A mid-size box. Close-range chases over bridges and platforms. Best with 2 to 6.",
+    "ツインシャフト": "Twin Shaft",
+    "いちばん小さくて高い縦穴。2本のらせん階段を上下に駆ける。2〜4人向き。": "The smallest and tallest stage. Race up and down two spiral stairs. Best with 2 to 4.",
+    "新人": "Rookie",
+    "最初から持っている称号": "Everyone starts with this title",
+    "初勝利": "First Win",
+    "1回勝つ": "Win once",
+    "歴戦の猛者": "Veteran",
+    "10回勝つ": "Win 10 times",
+    "鬼ごっこ王": "King of Tag",
+    "50回勝つ": "Win 50 times",
+    "常連": "Regular",
+    "30試合に参加する": "Play 30 matches",
+    "追跡者": "Tracker",
+    "合計25回タッチする": "Tag 25 times in total",
+    "鬼神": "Tag Demon",
+    "合計100回タッチする": "Tag 100 times in total",
+    "一網打尽": "Clean Sweep",
+    "1試合で5回タッチする": "Tag 5 times in one match",
+    "逃走の達人": "Escape Artist",
+    "増え鬼・氷鬼で5回逃げ切る": "Survive Infection or Freeze Tag 5 times",
+    "氷の救世主": "Ice Savior",
+    "氷漬けの味方を10回救う": "Free frozen teammates 10 times",
+    "爆弾処理班": "Bomb Squad",
+    "爆弾鬼ごっこで3回勝つ": "Win Hot Potato 3 times",
+    "ノータッチ": "Untouched",
+    "3人以上の爆弾鬼ごっこで、一度も爆弾を持たずに勝つ": "Win Hot Potato with 3 or more players without ever holding the bomb",
+    "王冠の支配者": "Crown Ruler",
+    "王冠争奪戦で3回勝つ": "Win Crown Tag 3 times",
+    "連勝街道": "On a Roll",
+    "3連勝する": "Win 3 in a row",
+    "不敗神話": "Undefeated",
+    "5連勝する": "Win 5 in a row",
+    "大富豪": "Tycoon",
+    "試合で合計2000コイン稼ぐ": "Earn 2000 coins in matches",
+    "Kitコレクター": "Kit Collector",
+    "すべてのKitを手に入れる": "Own every kit",
+    "称号獲得: ": "New title: ",
+    " が称号【": " earned the title [",
+    "】を獲得!": "]!",
+    "】の条件: ": "] requires: ",
+    "称号を【": "Title set to [",
+    "】に変更": "]",
+    "【": "[",
+    "】": "]",
+    "記録を読み込めませんでした。入り直すと直ることがあります。": "Could not load your data. Rejoining may fix it.",
+    " コイン": " coins",
+    "能力リセット!": "Ability reset!",
+    "スキル短縮!": "Skill ready sooner!",
+    "参加しない": "Sitting out",
+    "試合中 (次の試合から参加)": "Match in progress (you join the next one)",
+    "モード": "Mode",
+    "練習部屋": "Practice Room",
+    "次の試合": "Next match",
+    "練習部屋  試合開始まで ": "Practice Room  Match starts in ",
+    "試合への参加 OFF": "Joining matches: OFF",
+    "まもなく": "Starting soon",
+    "爆発まで ": "Explodes in ",
+    "秒": "s",
+    "ステージ": "Stage",
+    "残り時間": "Time",
+    "人数": "Players",
+    "逃走者 ": "Runners ",
+    " / 鬼 ": " / Taggers ",
+    " / 氷漬け ": " / Frozen ",
+    "生存": "Alive",
+    "人": " players",
+    "ポイント": "Points",
+    "首位": "Leader",
+    "終了": "Over",
+    "ロビー": "Lobby",
+    "モード投票": "Mode Vote",
+    "ステージ投票": "Stage Vote",
+    "称号": "Title",
+    "試合開始まで ": "Match starts in ",
+    "役割": "Role",
+    "コイン": " coins",
+    "コイン  ": "Coins  ",
+    "コイン ": "Coins ",
+    "氷漬け - 味方のタッチで復活": "Frozen - a teammate's touch frees you",
+    "マップ建築中 ": "Building map ",
+    "マップ準備中": "Preparing map",
+    "あと": "Need ",
+    "人で開始": " more to start",
+    "装備中": "Equipped",
+    "装備する": "Equip",
+    "コインで買う": " coins to buy",
+    "使用中": "In use",
+    "付ける": "Use",
+    "このKitに替える": "Switch to this kit",
+    "このKitで練習": "Practice with this kit",
+    "票": " votes",
+    "投票済み": "Voted",
+    "投票する": "Vote",
+    " に投票!": " - voted!",
+    " がモード「": " voted for mode \"",
+    " がステージ「": " voted for stage \"",
+    "」に投票 (": "\" (",
+    "なし (おまかせ)": "None (auto)",
+    "なし (ランダム)": "None (random)",
+    " はあと ": " needs ",
+    " コイン必要です": " more coins",
+    " を手に入れた!": " unlocked!",
+    " を装備": " equipped",
+    "装備の変更は次の試合から反映されます": "Your new kit will be used from the next match",
+    "  あと ": "  ready in ",
+    "右クリック: ": "Right-click: ",
+    "空中でもう一度ジャンプ!": "Jump again in the air!",
+    "[ 壁キック ]": "[ Wall Kick ]",
+    "[ フック ]": "[ Hook ]",
+    "フックが届かない": "Out of hook range",
+    "近くに敵がいない": "No enemies nearby",
+    "クモの巣!": "Webbed!",
+    "人を捕らえた!": " caught!",
+    "オーバードライブ!": "Overdrive!",
+    "透明化!": "Invisible!",
+    "ここには置けない": "Cannot place it here",
+    "前に敵がいない": "No enemies ahead",
+    "凍えて動きにくい!": "You are chilled!",
+    "人を凍えさせた!": " chilled!",
+    "バリア!": "Barrier!",
+    "視線の先に相手がいない": "You are not looking at a player",
+    "引き寄せられた!": "Pulled in!",
+    "押し返された!": "Pushed away!",
+    "人を引き寄せた!": " pulled in!",
+    "人を押し返した!": " pushed away!",
+    "上昇気流!": "Updraft!",
+    "分身!": "Decoys!",
+    "視線の先に敵がいない": "You are not looking at an enemy",
+    "落雷!": "Lightning!",
+    "人に落雷!": " struck by lightning!",
+    " に落雷!": " struck by lightning!",
+    "床の上で使おう": "Use it on the floor",
+    "罠を設置 (": "Trap placed (",
+    "罠": "Trap",
+    "、": ", ",
+    " が罠にかかった!": " hit your trap!",
+    "罠にかかった! 氷漬け": "You hit a trap! Frozen",
+    "罠を置いていない": "You have no traps",
+    "罠の近くに敵がいない": "No enemies near your traps",
+    "人を氷漬けにした!": " frozen!",
+    "ここでは使えない": "Cannot use it here",
+    "スワップ!": "Swap!",
+    " と入れ替わった!": " swapped places with you!",
+    "まだ戻れない": "Cannot rewind yet",
+    "戻る場所がふさがっている": "That spot is blocked",
+    "時間が遅くなった!": "Time slowed down!",
+    "人の時間を止めた!": " slowed!",
+    "近くに相手がいない": "No players nearby",
+    "吹き飛ばされた!": "Blown away!",
+    "人を吹き飛ばした!": " blown away!",
+    "スピードアップ!": "Speed up!",
+    "あなたが新しい鬼!": "You are the new tagger!",
+    " が新しい鬼になった": " is the new tagger",
+    "あなたが爆弾持ち!": "You have the bomb!",
+    "爆発! 脱落...": "Boom! You are out...",
+    " が爆発した!": " blew up!",
+    "観戦モード: ジャンプ 2 回で飛べます": "Spectating: double-tap jump to fly",
+    "ステージ: ": "Stage: ",
+    "あなたは ": "Role: ",
+    "1人なので練習モードです (コインと勝敗なし)": "You are alone, so this is practice (no coins or wins)",
+    "能力を試そう": "Try your abilities",
+    "空中でもう一度ジャンプ: ": "Jump again in the air: ",
+    "練習終了": "Practice over",
+    "勝者: ": "Winners: ",
+    " が退出": " left",
+    "人数不足で終了": "Not enough players",
+    "渡す相手": "Pass to",
+    "救出": "Rescue",
+    "残り30秒!": "30 seconds left!",
+    "Kitショップ": "Kit Shop",
+    "右クリックで開く": "Right-click to open",
+    "右クリックで入る": "Right-click to enter",
+    "右クリックで戻る": "Right-click to return",
+    "試合への参加: ": "Joining matches: ",
+    "右クリックで切り替え。OFF の間は、練習部屋にいても試合に呼ばれない": "Right-click to switch. While OFF you are not pulled into matches, even in the practice room",
+    "次の試合から参加しません。もう一度切り替えると戻ります": "You will sit out from the next match. Switch again to rejoin",
+    "次の試合から参加します": "You will join from the next match",
+    "練習人形 A": "Dummy A",
+    "練習人形 B": "Dummy B",
+    "動く人形": "Moving Dummy",
+    "試合中は入れません": "You cannot enter during a match",
+    "マップの準備中です": "The map is being prepared",
+    " に変更": " selected",
+    "能力のアイテムは右クリックで使います。常時型のKitは、空中でもう一度ジャンプすると移動技が出ます。Kitは持っていない物も選べます。": "Right-click to use ability items. Always-on kits use their move when you jump again in the air. You can try kits you do not own. ",
+    "試合への参加はOFFなので、ここにいられます。": "Joining matches is OFF, so you can stay here.",
+    "試合が始まると自動で移動します。ずっと練習したいときは、5番のアイテムで参加をOFFにしてください。": "You will be moved when a match starts. To keep practicing, turn joining OFF with the item in slot 5.",
+    "Kitを変える": "Change Kit",
+    "ロビーへ戻る": "Back to Lobby",
+    "氷漬け ": "Frozen ",
+    "鈍足 ": "Slowed ",
+    "近づくとタッチの練習": "Come close to practice tagging",
+    "タッチ!": "Tag!",
+    "Kitと称号を見る": "View kits and titles",
+    "投票所": "Voting",
+    "モードとステージに投票": "Vote for mode and stage",
+    "練習部屋に入る": "Enter the practice room",
+    "すでに建築中です (": "Already building (",
+    "試合中は建築できません。!stop で終了してください": "Cannot build during a match. End it with !stop",
+    "マップを建築しています。少し待ってください。": "Building the map. Please wait a moment.",
+    "一部のチャンクが読み込まれず、": "Some chunks did not load, so ",
+    " マスを飛ばしました。もう一度 !buildmap を実行してください。": " blocks were skipped. Run !buildmap again.",
+    "マップ完成! (": "Map complete! (",
+    " ブロックを設置)": " blocks placed)",
+    "マップが見つかりません。!buildmap を実行してください。": "Map not found. Run !buildmap.",
+    "右クリック": "Right-click",
+    "名前": "Name",
+    "勝利": "Wins",
+    "タッチ": "Tags",
+    "PARKOUR TAG ARENA へようこそ。アイテムかNPCを右クリックすると、Kit・投票・称号・練習部屋を使えます。": "Welcome to PARKOUR TAG ARENA. Right-click an item or NPC to use kits, voting, titles and the practice room.",
+    "マップが未建築です。!buildmap を実行してください。": "The map is not built yet. Run !buildmap.",
+    "着地失敗!": "Bad landing!",
+    "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  試合への参加の切り替え   !lang  言語": "!shop  kit shop   !vote <mode>  !stage <stage>  vote   !kit <kit>  equip   !title  titles   !practice [kit]  enter or leave practice   !stats  your stats   !afk  join or sit out   !lang  language",
+    "モード: ": "Modes: ",
+    "ステージ: 1": "Stages: 1",
+    "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug": "Admin: !buildmap  !start [mode] [stage]  !stop  !coins [name] <amount>  !debug",
+    "   勝利 ": "   Wins ",
+    "   タッチ ": "   Tags ",
+    "   最高 ": "   Best streak ",
+    "連勝   Kit ": "   Kits ",
+    "   称号 ": "   Titles ",
+    "すでに試合中です": "A match is already running",
+    "先に !buildmap でマップを作ってください": "Build the map first with !buildmap",
+    "参加できるプレイヤーがいません": "No players can join",
+    "試合中ではありません": "No match is running",
+    "管理者が試合を中止しました": "An admin stopped the match",
+    "使い方: !coins [名前] <数>": "Usage: !coins [name] <amount>",
+    " はいません": " is not here",
+    " のコイン: ": "'s coins: ",
+    "管理者だけが使えるコマンドです": "Only admins can use this command",
+    "!help でコマンド一覧を表示します": "Type !help for the command list",
+    "言語 / Language": "Language",
+    "右クリックで言語を選ぶ": "Right-click to choose a language",
+    "選択中": "Selected",
+    "この言語にする": "Use this language",
+    "画面の文字を日本語にする": "Show all text in Japanese",
+    "画面の文字を英語にする": "Show all text in English",
+    "言語を日本語にしました": "Language set to Japanese",
+    "言語を英語にしました": "Language set to English",
+  } },
+}
+// 最初の文字ごとに、長い順に並べておく
+for (const k in LANGS) {
+  const L = LANGS[k]
+  L.index = {}
+  L.cache = {}
+  L.cached = 0
+  for (const w in L.words || {}) (L.index[w[0]] = L.index[w[0]] || []).push(w)
+  for (const c in L.index) L.index[c].sort((a, b) => b.length - a.length)
+}
+function tr(lang, str) {
+  const L = LANGS[lang]
+  if (!L || !L.words || !JP.test(str)) return str
+  if (L.cache[str] !== undefined) return L.cache[str]
+  let out = ""
+  for (let i = 0; i < str.length;) {
+    const w = (L.index[str[i]] || []).filter((k) => str.startsWith(k, i))[0]
+    out += w === undefined ? str[i] : L.words[w]
+    i += w === undefined ? 1 : w.length
+  }
+  // 「コイン」のように数字の後ろに付く語が先頭に来たら、見出しの形にする
+  if (JP.test(str[0]) && out[0] === " ") out = out[1].toUpperCase() + out.slice(2)
+  if (++L.cached > 1500) { L.cache = {}; L.cached = 0 }
+  return (L.cache[str] = out)
+}
+function trAll(lang, v) {
+  if (typeof v === "string") return tr(lang, v)
+  if (Array.isArray(v)) return v.map((e) => trAll(lang, e))
+  if (!v || typeof v !== "object") return v
+  const o = {}
+  for (const k in v) o[k] = trAll(lang, v[k])
+  return o
+}
+// 名札など、全員が見る文字。まず全員に送り、日本語以外の人にはその人の言語で送り直す
+const shared = {}
+function share(id, key, value) {
+  call("setTargetedPlayerSettingForEveryone", id, key, value, true)
+  if (!JP.test(JSON.stringify(value))) { if (shared[id]) delete shared[id][key]; return }
+  shared[id] = shared[id] || {}
+  shared[id][key] = value
+  for (const o of all()) if (o.lang !== "ja") call("setOtherEntitySetting", o.id, id, key, value)
+}
+function showShared(s) {
+  for (const id in shared) for (const key in shared[id]) call("setOtherEntitySetting", s.id, id, key, shared[id][key])
+}
+function setLang(s, lang) {
+  if (!LANGS[lang]) return
+  s.lang = lang
+  s.langSet = true
+  savePlayer(s)
+  // いま出ている文字をすべて出し直す
+  labels(s)
+  refreshShops(s)
+  for (const k in s.opts) {
+    if (JP.test(s.opts[k])) call("setClientOption", s.id, k, JSON.parse(s.opts[k]))
+  }
+  showShared(s)
+  if (playing(s)) {
+    if (byItem(KITS[s.mKit])) giveItem(s, "main")
+    giveItem(s, "sub")
+  }
+  if (s.practice) practiceTools(s)
+  else if (!s.inMatch && mapReady) lobbyItems(s)
+  s.hudDirty = true
+  small(s, LANGS[lang].done, COL.green)
+  sound(s, "rpgMetalClick", 0.6, 1.2)
+}
+function refreshLangShop(s) {
+  Object.keys(LANGS).forEach((key, i) => {
+    const on = s.lang === key
+    call("createShopItemForPlayer", s.id, "language", key, {
+      image: "Book", canBuy: !on || !s.langSet, isSelected: on, sortPriority: 9 - i, customTitle: LANGS[key].name, buyButtonText: on && s.langSet ? "選択中" : "この言語にする", description: LANGS[key].text,
+    })
+  })
+}
+function refreshShops(s) {
+  refreshKitShop(s)
+  refreshVoteShop(s)
+  refreshTitleShop(s)
+  refreshPracticeShop(s)
+  refreshLangShop(s)
+}
+
 function txt(str, color, size, bold) {
   const style = { color: color || COL.white }
   if (size) style.fontSize = size + "px"
@@ -570,7 +1048,7 @@ function flat(d) {
 // ----------------------------------------------------------------------------
 // 5. プレイヤーの状態と保存
 // ----------------------------------------------------------------------------
-const DB = { coins: "pta_coins", wins: "pta_wins", tags: "pta_tags", kits: "pta_kits", kit: "pta_kit", stats: "pta_stats", title: "pta_title" }
+const DB = { coins: "pta_coins", wins: "pta_wins", tags: "pta_tags", kits: "pta_kits", kit: "pta_kit", stats: "pta_stats", title: "pta_title", lang: "pta_lang" }
 const STAT_KEYS = ["games", "rescues", "escapes", "bombWins", "crownWins", "cleanBomb", "bestTags", "streak", "bestStreak", "earned"]
 const newStats = () => STAT_KEYS.reduce((o, k) => { o[k] = 0; return o }, {})
 
@@ -631,6 +1109,7 @@ function newPlayer(id) {
   return {
     id, name: String(call("getEntityName", id) || "Player"), dbId: call("getPlayerDbId", id) || "",
     coins: 0, wins: 0, tags: 0, kits: FREE_KITS.slice(), kit: "spider",
+    lang: LANGS[CFG.lang] ? CFG.lang : "ja", langSet: false,
     title: "rookie", titles: ["rookie"], st: newStats(), saved: {}, canSave: false, prev: null,
     afk: false, joinAt: 0, inMatch: false, role: "lobby", pos: call("getPosition", id) || [0, 0, 0],
     opts: {}, look: {}, move: {}, hold: null, hudText: "", hudDirty: true, board: "", flash: "", flashUntil: 0,
@@ -667,6 +1146,8 @@ function loadPlayer(s) {
     s.titles = earnedTitles(s)
     const title = api.getPlayerDbValue(s.id, DB.title)
     s.title = s.titles.indexOf(title) >= 0 ? title : "rookie"
+    const lang = api.getPlayerDbValue(s.id, DB.lang)
+    if (LANGS[lang]) { s.lang = lang; s.langSet = true }
     s.canSave = true
     s.saved = saveData(s)
   } catch (e) {
@@ -674,7 +1155,7 @@ function loadPlayer(s) {
     say(s, "記録を読み込めませんでした。入り直すと直ることがあります。", COL.red)
   }
 }
-const saveData = (s) => ({ coins: s.coins, wins: s.wins, tags: s.tags, kits: s.kits.join(","), kit: s.kit, stats: JSON.stringify(s.st), title: s.title })
+const saveData = (s) => ({ coins: s.coins, wins: s.wins, tags: s.tags, kits: s.kits.join(","), kit: s.kit, stats: JSON.stringify(s.st), title: s.title, lang: s.langSet ? s.lang : "" })
 function savePlayer(s) {
   if (!s.canSave) return
   const d = saveData(s)
@@ -748,7 +1229,7 @@ function ent(s, key, value) {
   const j = JSON.stringify(value)
   if (s.look[key] === j) return
   s.look[key] = j
-  call("setTargetedPlayerSettingForEveryone", s.id, key, value, true)
+  share(s.id, key, value)
 }
 function attach(s, node, hat, offset) {
   const j = JSON.stringify(hat || null)
@@ -790,7 +1271,7 @@ function updateBoard(s) {
   const j = JSON.stringify(v)
   if (j === s.board) return
   s.board = j
-  call("setTargetedPlayerSettingForEveryone", s.id, "lobbyLeaderboardValues", v, true)
+  share(s.id, "lobbyLeaderboardValues", v)
   call("setTargetedPlayerSettingForEveryone", s.id, "colorInLobbyLeaderboard", ROLES[roleKey(s)].color, true)
 }
 
@@ -2355,6 +2836,7 @@ const LOBBY_ITEMS = [
   { item: "Star Alloy", name: "称号", does: "開く", page: "title" },
   { item: "Iron Sword", name: "練習部屋", does: "入る", run: (s) => enterPractice(s) },
 ]
+const LANG_SLOT = 8   // ロビーの 9 番
 // 試合に参加するかどうかの切り替え。ロビーは 6 番、練習部屋は 5 番に置く
 function giveJoinItem(s) {
   call("setItemSlot", s.id, s.practice ? 4 : LOBBY_ITEMS.length, s.afk ? "Gray Concrete" : "Lime Concrete", null, {
@@ -2373,6 +2855,11 @@ function toggleJoin(s) {
   say(s, s.afk ? "次の試合から参加しません。もう一度切り替えると戻ります" : "次の試合から参加します", COL.gray)
 }
 const isBuilder = (s) => !s.inMatch && !s.practice && isAdmin(s) && call("getClientOption", s.id, "creative") === true
+function lobbyItems(s) {
+  LOBBY_ITEMS.forEach((k, i) => call("setItemSlot", s.id, i, k.item, null, { customDisplayName: k.name, customDescription: "右クリックで" + k.does }))
+  giveJoinItem(s)
+  call("setItemSlot", s.id, LANG_SLOT, "Book", null, { customDisplayName: "言語 / Language", customDescription: "右クリックで言語を選ぶ" })
+}
 function enterLobby(s) {
   quitPractice(s)
   Object.assign(s, freshMatchState(s.kit))
@@ -2388,18 +2875,14 @@ function enterLobby(s) {
   opt(s, "movementBasedFovScale", 1)
   applyLook(s)
   syncMove(s)
-  refreshKitShop(s)
-  refreshVoteShop(s)
-  refreshTitleShop(s)
-  refreshPracticeShop(s)
+  refreshShops(s)
   s.hudDirty = true
   if (!mapReady) return
   lockItems(s, !isBuilder(s))
   opt(s, "showKillfeed", false)
   opt(s, "visionMinLightColour", "#8c8c8c")
   call("clearInventory", s.id)
-  LOBBY_ITEMS.forEach((k, i) => call("setItemSlot", s.id, i, k.item, null, { customDisplayName: k.name, customDescription: "右クリックで" + k.does }))
-  giveJoinItem(s)
+  lobbyItems(s)
   call("setSelectedInventorySlotI", s.id, 0)
   call("setHealth", s.id, 100)
   const i = all().indexOf(s)
@@ -2532,7 +3015,7 @@ function tickDummy(d) {
   if (tag !== d.tag) {
     d.tag = tag
     if (ice !== !!d.ice) { d.ice = ice; call("setTargetedPlayerSettingForEveryone", d.id, "overlayColour", ice ? "#7fdfff" : null, true) }
-    call("setTargetedPlayerSettingForEveryone", d.id, "nameTagInfo", { content: [txt(d.name, COL.white)], subtitle: [txt(tag, slowed ? COL.gold : COL.gray)] }, true)
+    share(d.id, "nameTagInfo", { content: [txt(d.name, COL.white)], subtitle: [txt(tag, slowed ? COL.gold : COL.gray)] })
   }
 }
 function tickPractice() {
@@ -3011,13 +3494,27 @@ function ensureNpc() {
     const p = lp(...k.p)
     call("setPosition", e, p[0], p[1], p[2])
     const set = { canAttack: false, interactable: true, interactionPrompt: k.prompt, nameTagInfo: { content: [txt(k.name, k.color)], subtitle: [txt("右クリック", COL.gray)] } }
-    for (const n in set) call("setTargetedPlayerSettingForEveryone", e, n, set[n], true)
+    for (const n in set) share(e, n, set[n])
   }
 }
 
 // ----------------------------------------------------------------------------
 // 13. 入退室と毎 tick の処理
 // ----------------------------------------------------------------------------
+// スコアボードの見出しと、ショップのページ名
+function labels(s) {
+  const id = s.id
+  call("setClientOption", id, "lobbyLeaderboardInfo", {
+    name: { displayName: "名前", sortPriority: 0 }, title: { displayName: "称号", sortPriority: 1 }, role: { displayName: "役割", sortPriority: 2 },
+    kit: { displayName: "Kit", sortPriority: 3 }, coins: { displayName: "コイン", sortPriority: 4 }, wins: { displayName: "勝利", sortPriority: 5 }, tags: { displayName: "タッチ", sortPriority: 6 },
+  })
+  call("configureShopCategoryForPlayer", id, "kit", { customTitle: "Kit", autoSelectCategory: true, sortPriority: 4 })
+  call("configureShopCategoryForPlayer", id, "mode", { customTitle: "モード投票", sortPriority: 3 })
+  call("configureShopCategoryForPlayer", id, "stage", { customTitle: "ステージ投票", sortPriority: 2 })
+  call("configureShopCategoryForPlayer", id, "title", { customTitle: "称号", sortPriority: 1 })
+  call("configureShopCategoryForPlayer", id, "practice", { customTitle: "練習部屋", sortPriority: 0 })
+  call("configureShopCategoryForPlayer", id, "language", { customTitle: "言語 / Language", sortPriority: -1 })
+}
 function addPlayer(id) {
   if (P[id]) return
   const s = newPlayer(id)
@@ -3025,10 +3522,7 @@ function addPlayer(id) {
   P[id] = s
   loadPlayer(s)
   if (mapReady === null) checkMap()
-  call("setClientOption", id, "lobbyLeaderboardInfo", {
-    name: { displayName: "名前", sortPriority: 0 }, title: { displayName: "称号", sortPriority: 1 }, role: { displayName: "役割", sortPriority: 2 },
-    kit: { displayName: "Kit", sortPriority: 3 }, coins: { displayName: "コイン", sortPriority: 4 }, wins: { displayName: "勝利", sortPriority: 5 }, tags: { displayName: "タッチ", sortPriority: 6 },
-  })
+  labels(s)
   // 攻撃をタッチとして受け取るため、お互いを攻撃できるようにする (ダメージは無効)
   call("setTargetedPlayerSettingForEveryone", id, "canAttack", true, true)
   call("setEveryoneSettingForPlayer", id, "canAttack", true, true)
@@ -3036,14 +3530,12 @@ function addPlayer(id) {
   for (const e of ["Speed", "Slowness", "Invisible"]) call("removeEffect", id, e)
   for (const n of ["HeadMesh", "TorsoNode"]) call("updateEntityNodeMeshAttachment", id, n, null)
   call("setCurrency", id, "coins", { amount: s.coins, icon: "coins", iconColour: "gold", persistent: false })
-  call("configureShopCategoryForPlayer", id, "kit", { customTitle: "Kit", autoSelectCategory: true, sortPriority: 4 })
-  call("configureShopCategoryForPlayer", id, "mode", { customTitle: "モード投票", sortPriority: 3 })
-  call("configureShopCategoryForPlayer", id, "stage", { customTitle: "ステージ投票", sortPriority: 2 })
-  call("configureShopCategoryForPlayer", id, "title", { customTitle: "称号", sortPriority: 1 })
-  call("configureShopCategoryForPlayer", id, "practice", { customTitle: "練習部屋", sortPriority: 0 })
   enterLobby(s)
   if (mapReady) say(s, "PARKOUR TAG ARENA へようこそ。アイテムかNPCを右クリックすると、Kit・投票・称号・練習部屋を使えます。", COL.gold)
   else if (isAdmin(s)) say(s, "マップが未建築です。!buildmap を実行してください。", COL.gold)
+  if (s.lang !== "ja") { showShared(s); laterFor(s, 2000, () => showShared(s)) }
+  // 言語をまだ選んでいない人には、最初に選ぶ画面を出す (もう自分でショップを開いた人には出さない)
+  if (!s.langSet) laterFor(s, 2000, () => { if (!s.langSet && !s.shopAt && !s.inMatch && !s.practice) call("openShop", s.id, false, "language") })
 }
 function removePlayer(id) {
   const s = P[id]
@@ -3051,6 +3543,7 @@ function removePlayer(id) {
   if (s.inMatch && M && !M.solo && M.phase !== "result") s.st.streak = 0   // 途中退出で連勝を守れないようにする
   savePlayer(s)
   delete P[id]
+  delete shared[id]
   if (votes.mode[id] || votes.stage[id]) { delete votes.mode[id]; delete votes.stage[id]; votesChanged() }
   leaveMatch(s)
 }
@@ -3132,6 +3625,7 @@ function rightClick(id, target) {
   if (s.inMatch || s.practice) return useItem(s, slot === 0 && byItem(KITS[s.mKit]) ? "main" : "sub")
   if (!mapReady) return
   const k = (target && NPCS.filter((n) => npcIds[n.key] === target)[0]) || LOBBY_ITEMS[slot]
+  if (!k && slot === LANG_SLOT) return openShop(s, "language")
   if (!k) return slot === LOBBY_ITEMS.length ? toggleJoin(s) : undefined
   if (k.run) k.run(s)
   else openShop(s, k.page)
@@ -3163,6 +3657,7 @@ onPlayerBoughtShopItem = (id, category, item) => {
     if (category === "kit") chooseKit(s, item)
     if (BALLOTS[category]) vote(s, category, item)
     if (category === "title") chooseTitle(s, item)
+    if (category === "language") setLang(s, item)
     if (category === "practice" && KITS[item]) enterPractice(s, item)
   })
 }
@@ -3176,6 +3671,7 @@ onPlayerDropItem = (id) => {
   if (mapReady) return "preventDrop"
 }
 onEntityDeleted = (id) => {
+  delete shared[id]
   for (const k in npcIds) if (npcIds[k] === id) delete npcIds[k]
   dummies = dummies.filter((d) => d.id !== id)
 }
@@ -3185,13 +3681,13 @@ onClose = () => { for (const s of all()) savePlayer(s) }
 // ----------------------------------------------------------------------------
 // 15. コマンド
 // ----------------------------------------------------------------------------
-const findMode = (w) => MODE_KEYS.filter((k, i) => k === w || MODES[k].name === w || String(i + 1) === w)[0]
-const findStage = (w) => STAGE_KEYS.filter((k, i) => k === w || STAGES[k].name === w || String(i + 1) === w)[0]
-const findKit = (w) => KIT_KEYS.filter((k) => k === w || KITS[k].name === w)[0]
+const findMode = (w) => MODE_KEYS.filter((k, i) => k === String(w).toLowerCase() || MODES[k].name === w || String(i + 1) === w)[0]
+const findStage = (w) => STAGE_KEYS.filter((k, i) => k === String(w).toLowerCase() || STAGES[k].name === w || String(i + 1) === w)[0]
+const findKit = (w) => KIT_KEYS.filter((k) => k === String(w).toLowerCase() || KITS[k].name === w)[0]
 
 const COMMANDS = {
   help(s) {
-    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  試合への参加の切り替え", COL.gray)
+    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  試合への参加の切り替え   !lang  言語", COL.gray)
     say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + MODES[k].name).join("  "), COL.gray)
     say(s, "ステージ: " + STAGE_KEYS.map((k, i) => (i + 1) + "=" + STAGES[k].name).join("  "), COL.gray)
     if (isAdmin(s)) say(s, "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug", COL.gold)
@@ -3225,6 +3721,12 @@ const COMMANDS = {
   },
   stats(s) { say(s, "コイン " + s.coins + "   勝利 " + s.wins + "   タッチ " + s.tags + "   最高 " + s.st.bestStreak + "連勝   Kit " + s.kits.length + "/" + KIT_KEYS.length + "   称号 " + s.titles.length + "/" + TITLES.length, COL.gold) },
   afk: toggleJoin,
+  lang(s, a) {
+    const w = String(a[0] || "").toLowerCase()
+    const key = Object.keys(LANGS).filter((k) => k === w || LANGS[k].name.toLowerCase() === w)[0]
+    if (key) setLang(s, key)
+    else openShop(s, "language")
+  },
 }
 const ADMIN_COMMANDS = {
   buildmap(s) { startBuild(s) },
