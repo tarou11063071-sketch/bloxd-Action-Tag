@@ -299,6 +299,21 @@ const KITS = {
     main: { name: "氷の罠", item: "Iron Spikes", cd: 4000, text: "足元に敵には見えない罠を置く (同時に3個、4個目で古い物が消える)。近づいた敵は3秒 光って氷漬けになる", use: useTrap },
     sub: { name: "一斉起爆", item: "Molten Cog", cd: 14000, text: "置いた罠の周囲5ブロックにいる敵を氷漬けにする", use: useTrapBlast },
   },
+  portal: {
+    name: "ポータル", price: 300, color: COL.blue, icon: "Blue Portal", passive: "なし",
+    main: { name: "ポータル設置", item: "Blue Portal", cd: 2500, text: "足元に入口を置き、別の場所にもう1つ置くとつながる (25秒)。入ると自分と味方だけが反対側へ飛び、2.5秒加速", use: usePortal },
+    sub: { name: "緊急ワープ", item: "Orange Portal", cd: 12000, text: "どこにいても、いちばん遠い自分のポータルへ飛ぶ。周囲5ブロックの味方も連れていく", use: useRecall },
+  },
+  flame: {
+    name: "フレイム", price: 300, color: COL.orange, icon: "Magma", passive: "なし",
+    main: { name: "ファイアラン", item: "Magma", cd: 5500, text: "前へ飛び出して3.5秒 大きく加速し、走った跡に炎を残す。触れた敵は跳ね上がり、2秒スロー", use: useFlame },
+    sub: { name: "炎の輪", item: "Red Torch", cd: 14000, text: "自分のまわりを半径4.5ブロックの炎で5秒囲む。通ろうとした敵は跳ね上がり、2秒スロー", use: useFireRing },
+  },
+  trickster: {
+    name: "トリックスター", price: 350, color: COL.green, icon: "Jack o'Lantern", passive: "落下ダメージ無効", noFall: true,
+    main: { name: "びっくり技", item: "Jack o'Lantern", cd: 2500, trick: true, text: "使うたびに移動技が入れ替わる (6種類)。次に出る技はアイテムの名前に出る", use: useTrick("main") },
+    sub: { name: "びっくりスキル", item: "Carved Pumpkin", cd: 11000, trick: true, text: "使うたびにスキルが入れ替わる (5種類)。加速、透明、バリア、上昇気流、分身", use: useTrick("sub") },
+  },
   // --- 常時型 ---
   runner: {
     name: "ランナー", price: 0, color: COL.green, icon: "Raw Voltite", passive: "移動が少し速い", speed: 1.06,
@@ -319,6 +334,11 @@ const KITS = {
     name: "ブラスター", price: 250, color: COL.orange, icon: "Magmasteel", passive: "なし",
     main: { name: "ロケット・ジャンプ", item: "Magmasteel Fragment", cd: 0, air: 1, text: "爆風で前の上空へ飛ぶ", use: useRocket },
     sub: { name: "衝撃波", item: "Magmasteel", cd: 12000, text: "周囲6ブロックの相手を吹き飛ばす", use: useShockwave },
+  },
+  bouncer: {
+    name: "バウンサー", price: 250, color: COL.green, icon: "Sponge", passive: "落下ダメージ無効", noFall: true,
+    main: { name: "スーパーバウンド", item: "Sponge", cd: 0, air: 1, text: "下へ急降下し、着地の反動で見ている向きへ高く跳ねる。跳ねている間にまた使える", use: useBall },
+    sub: { name: "ボールモード", item: "Pink Concrete", cd: 13000, text: "5秒間 着地するたびに自動で跳ね、着地した周囲4ブロックの敵を1.5秒 スロー", use: useBallMode },
   },
 }
 const byItem = (k) => k.main.cd > 0
@@ -387,6 +407,8 @@ let tasks = []          // 予約した処理
 let temps = []          // 一時設置したブロック
 let traps = []          // 罠師の罠 (ブロックは置かないので、敵の画面には何も出ない)
 let trapSeq = 0
+let portals = []       // ポータル
+let fires = []         // フレイムの炎 (ブロックは置かず、光だけで見せる)
 let build = null        // 建築の進行状況
 let mapReady = null     // null = 未確認
 let mapPartial = false  // 建築で飛ばしたマスがある
@@ -675,6 +697,40 @@ const LANGS = {
     "スキル短縮!": "Skill ready sooner!",
     "参加しない": "Sitting out",
     "空き部屋待ち": "Waiting for a free room",
+    "ポータル設置": "Place Portal",
+    "ポータルを置いていない": "You have no portal",
+    "ポータルがつながった!": "Portals linked!",
+    "ポータル": "Portal",
+    "足元に入口を置き、別の場所にもう1つ置くとつながる (25秒)。入ると自分と味方だけが反対側へ飛び、2.5秒加速": "Place a portal at your feet, then a second one elsewhere to link them (25s). Only you and your allies can go through, with a 2.5s speed boost",
+    "緊急ワープ!": "Emergency Warp!",
+    "緊急ワープ": "Emergency Warp",
+    "どこにいても、いちばん遠い自分のポータルへ飛ぶ。周囲5ブロックの味方も連れていく": "Warp from anywhere to your farthest portal. Allies within 5 blocks come along",
+    "もう1つ置くとつながる": "Place one more to link",
+    "出口がふさがっている": "The exit is blocked",
+    "ほかの場所で使おう": "Use it somewhere else",
+    "フレイム": "Flame",
+    "ファイアラン": "Fire Run",
+    "前へ飛び出して3.5秒 大きく加速し、走った跡に炎を残す。触れた敵は跳ね上がり、2秒スロー": "Burst forward with a big 3.5s speed boost and leave fire behind you. Enemies that touch it are knocked up and slowed for 2s",
+    "炎の輪!": "Ring of Fire!",
+    "炎の輪": "Ring of Fire",
+    "自分のまわりを半径4.5ブロックの炎で5秒囲む。通ろうとした敵は跳ね上がり、2秒スロー": "Surround yourself with fire (radius 4.5) for 5s. Enemies that cross it are knocked up and slowed for 2s",
+    "あちち!": "Ouch, hot!",
+    " が炎に触れた!": " touched the fire!",
+    "トリックスター": "Trickster",
+    "びっくり技": "Surprise Move",
+    "びっくりスキル": "Surprise Skill",
+    "使うたびに移動技が入れ替わる (6種類)。次に出る技はアイテムの名前に出る": "A different movement ability every time (6 kinds). The item name shows what comes next",
+    "使うたびにスキルが入れ替わる (5種類)。加速、透明、バリア、上昇気流、分身": "A different skill every time (5 kinds): speed, invisibility, barrier, updraft, decoys",
+    " 次: ": " - Next: ",
+    "次: ": "Next: ",
+    "バウンサー": "Bouncer",
+    "スーパーバウンド": "Super Bounce",
+    "下へ急降下し、着地の反動で見ている向きへ高く跳ねる。跳ねている間にまた使える": "Slam down, then bounce high toward where you look. Use it again while bouncing",
+    "ボールモード!": "Ball Mode!",
+    "ボールモード": "Ball Mode",
+    "5秒間 着地するたびに自動で跳ね、着地した周囲4ブロックの敵を1.5秒 スロー": "For 5s you bounce on every landing and slow enemies within 4 blocks for 1.5s",
+    "ドスン!": "Thud!",
+    "バウンド": "Bounce",
     "試合中の部屋": "Rooms in play",
     "試合中": "In play",
     " は試合中です。ほかのステージを選んでください": " is in play. Choose another stage",
@@ -1174,6 +1230,7 @@ function freshMatchState(kit) {
     noTouchUntil: 0, safeUntil: 0, frozenAt: 0, anchor: null,
     mTags: 0, points: 0, crownSec: 0, survive: 0, firstOni: false, paid: {},
     hist: [], kickAt: 0, dive: 0, floatId: 0, surgeUntil: 0, ...freshAir(),
+    inPortal: false, burnUntil: 0, fireAt: null, ball: 0, ballUntil: 0, ballAt: 0, trick: {},
     combo: 0, comboUntil: 0, comboLast: "", comboSame: 0, comboBest: 0, landedAt: 0, slideAt: 0, slideDir: null, crouched: false, dangerAt: 0, dodgedAt: 0,
     lookDir: [0, 0, 1],
   }
@@ -1628,7 +1685,7 @@ function freeze(s) {
   s.anchor = s.pos.slice()
   s.frozenAt = now()
   s.flingId++
-  s.boostUntil = s.invisUntil = s.slowUntil = 0
+  s.boostUntil = s.invisUntil = s.slowUntil = s.burnUntil = s.ball = s.ballUntil = 0
   setRole(s, "frozen")
   call("setVelocity", s.id, 0, 0, 0)
   syncMove(s)
@@ -1693,7 +1750,7 @@ function giveItem(s, slot) {
   const k = KITS[s.mKit]
   const cooling = s.cooling[slot]
   call("setItemSlot", s.id, slot === "sub" && byItem(k) ? 1 : 0, k[slot].item, null, {
-    customDisplayName: k[slot].name, customDescription: "右クリック: " + k[slot].text + (byItem(k) ? "" : "\n空中でジャンプ: " + k.main.text),
+    customDisplayName: k[slot].name + (k[slot].trick ? " 次: " + trickOf(s, slot).name : ""), customDescription: "右クリック: " + k[slot].text + (byItem(k) ? "" : "\n空中でジャンプ: " + k.main.text),
     customAttributes: { bar: { fraction: cooling ? 0.05 : 1, colour: cooling ? COL.red : COL.green } },
   })
 }
@@ -1702,6 +1759,7 @@ function giveItem(s, slot) {
 function canMove(s) {
   const t = now()
   if (s.role === "frozen" || s.hold || iced(s)) return false
+  if (t - s.ballAt < 250) return false                   // 跳ね返った直後のジャンプで、勢いを消さない
   if (t < s.hookUntil) return true                       // フックの切り離し
   if (byItem(KITS[s.mKit])) return !!KITS[s.mKit].double && s.airMoves < 1
   if (s.wall && t - s.kickAt > 180) return true          // 壁キックは何度でも
@@ -1724,6 +1782,7 @@ function tickAir(s) {
   // 上に 2 段以上続く列は、足場ではなく密着している壁
   if (st && st.some((b) => !solid(b[0], b[1] + 1, b[2]) || !solid(b[0], b[1] + 2, b[2]))) {
     if (s.dive) diveLand(s)
+    if (s.ball || s.ballUntil > t) ballLand(s)
     if (s.airTicks >= 6) s.landedAt = t
     const f = t - s.flungAt < 250 ? { floatUntil: s.floatUntil } : null   // 地上から飛び立った直後は、まだ立っていると返ることがある
     Object.assign(s, freshAir(), f, f && { flungAt: s.flungAt })
@@ -1749,6 +1808,7 @@ function tickAir(s) {
 function onJump(s) {
   if (!playing(s) || s.hold || s.role === "frozen" || iced(s)) return
   // 通知が少し遅れて届き、もう足が離れていることがある。離れた直後の最初のジャンプは、地面からのジャンプとして扱う
+  if (now() - s.ballAt < 250) return
   const first = s.airTicks <= 2 && !s.offGround
   if (first || onGround(s)) {
     // 着地を見る前に次のジャンプが届くこともあるので、長く空中にいた直後も着地の瞬間とみなす
@@ -1886,6 +1946,7 @@ function tickKit(s) {
   tickAir(s)
   if (tickN % 2 === 0) tickSlide(s)
   tickCombo(s)
+  if (s.burnUntil > now()) leaveFire(s)
   if (s.mKit === "chrono" && tickN % 5 === 0) {
     s.hist.push({ t: now(), p: s.pos.slice() })
     while (s.hist.length > 16) s.hist.shift()
@@ -2346,10 +2407,15 @@ function useBolt(s, d) {
 
 // --- 罠師 ---
 const trapsOf = (s) => traps.filter((g) => g.owner === s)
+// p の真下 6 ブロックまでにある床の高さ。無ければ null
+function floorUnder(p) {
+  let y = fl(p[1] + 0.05)
+  for (let i = 0; i < 6 && !solid(p[0], y - 1, p[2]); i++) y--
+  return solid(p[0], y - 1, p[2]) && !solid(p[0], y, p[2]) ? y : null
+}
 function useTrap(s) {
-  let y = fl(s.pos[1] + 0.05)
-  for (let i = 0; i < 6 && !solid(s.pos[0], y - 1, s.pos[2]); i++) y--
-  if (!solid(s.pos[0], y - 1, s.pos[2])) return "床の上で使おう"
+  const y = floorUnder(s.pos)
+  if (y === null) return "床の上で使おう"
   const mine = trapsOf(s)
   if (mine.length >= 3) dropTraps([mine[0]])
   traps.push({ id: "trap" + ++trapSeq, owner: s, practice: s.practice, pos: [s.pos[0], y, s.pos[2]], readyAt: now() + 600, seen: [] })
@@ -2397,7 +2463,7 @@ function iceUp(o) {
   o.slowUntil = 0
   if (!o.dummy) {
     o.flingId++   // 飛んでいる途中の動きを止める
-    o.boostUntil = o.invisUntil = o.hookUntil = o.floatUntil = o.dive = 0
+    o.boostUntil = o.invisUntil = o.hookUntil = o.floatUntil = o.dive = o.burnUntil = o.ball = o.ballUntil = 0
     o.buffer = ""
     call("setVelocity", o.id, 0, 0, 0)
   } else o.vel = null
@@ -2425,6 +2491,192 @@ function useTrapBlast(s) {
   if (!n) return "罠の近くに敵がいない"
   big(s, n + "人を氷漬けにした!", COL.ice, 36)
   return true
+}
+
+// 置いた物の持ち主が、置いたときと同じ試合・練習にいて、Kit も変えていないか
+const ownerHere = (g, kit) => P[g.owner.id] === g.owner && playing(g.owner) && g.session === g.owner.session && g.owner.mKit === kit
+const flatDist = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2)
+
+// --- ポータル ---
+const portalsOf = (s) => portals.filter((g) => g.owner === s && g.session === s.session)
+const PORTAL_RGB = [[80, 170, 255], [255, 160, 60]]
+function usePortal(s) {
+  const y = floorUnder(s.pos)
+  const pos = [s.pos[0], y, s.pos[2]]
+  if (y === null || !bodyFree(pos)) return "床の上で使おう"
+  const mine = portalsOf(s)
+  if (mine.length >= 2) portals = portals.filter((g) => g !== mine[0])
+  const old = mine[mine.length - 1]
+  const until = now() + 25000
+  if (old) old.until = until
+  portals.push({ owner: s, session: s.session, pos, color: old ? 1 - old.color : 0, until })
+  s.inPortal = true   // 置いた人は上に立っているので、一度出るまで飛ばない
+  small(s, old ? "ポータルがつながった!" : "もう1つ置くとつながる", COL.blue)
+  ring(pos, 1, PORTAL_RGB[old ? 1 - old.color : 0], "glint", 0.6)
+  soundAt(pos, "warperPhase1", 0.6, 1.2)
+  return true
+}
+function warp(o, to) {
+  if (!bodyFree(to.pos)) { small(o, "出口がふさがっている", COL.gray); return false }
+  const from = o.pos.slice()
+  ghost(from, 400)
+  teleport(o, [to.pos[0], to.pos[1] + 0.02, to.pos[2]])
+  o.inPortal = true
+  boost(o, 1.4, 2500)
+  for (const p of [from, to.pos]) { ring(p, 1, PORTAL_RGB[to.color], "glint", 0.6); beam(p, PORTAL_RGB[to.color], 30, 3) }
+  soundAt(from, "warperPhase2", 0.6, 1.4)
+  soundAt(to.pos, "warperPhase2", 0.7, 1.4)
+  return true
+}
+function useRecall(s) {
+  const mine = portalsOf(s).sort((a, b) => dist3(b.pos, s.pos) - dist3(a.pos, s.pos))
+  if (!mine.length) return "ポータルを置いていない"
+  if (dist3(mine[0].pos, s.pos) < 2.5) return "ほかの場所で使おう"
+  const pals = around(s, 5, (o) => !o.dummy && !o.practice && allied(s, o))
+  if (!warp(s, mine[0])) return "出口がふさがっている"
+  boost(s, 1.5, 3000)
+  for (const o of pals) if (!iced(o) && !o.hold && warp(o, mine[0])) big(o, "緊急ワープ!", COL.blue, 32)
+  big(s, "緊急ワープ!", COL.blue, 36)
+  return true
+}
+function tickPortals() {
+  portals = portals.filter((g) => g.until > now() && ownerHere(g, "portal"))
+  if (tickN % 6 === 0) for (const g of portals) ring(g.pos, 0.9, PORTAL_RGB[g.color], "glint", 0.45)
+  for (const o of all()) {
+    if (!playing(o) || o.role === "frozen" || o.hold || iced(o)) continue
+    const at = portals.filter((g) => (o === g.owner || (!o.practice && o.room === g.owner.room && allied(g.owner, o))) &&
+      flatDist(o.pos, g.pos) < 1.1 && o.pos[1] > g.pos[1] - 0.6 && o.pos[1] < g.pos[1] + 1.8)[0]
+    if (!at) { o.inPortal = false; continue }
+    if (o.inPortal) continue
+    o.inPortal = true
+    const to = portalsOf(at.owner).filter((g) => g !== at)[0]
+    if (to) warp(o, to)
+  }
+}
+
+// --- フレイム ---
+function addFire(s, p, ms) {
+  const y = floorUnder(p)
+  if (y === null || !inArena([p[0], y, p[2]], 0.2, zoneOf(s))) return
+  const mine = fires.filter((g) => g.owner === s)
+  if (mine.length >= 40) fires = fires.filter((g) => g !== mine[0])
+  fires.push({ owner: s, session: s.session, pos: [p[0], y, p[2]], until: now() + ms })
+}
+function useFlame(s, d) {
+  const f = flat(d)
+  fling(s, [f[0] * 24, 6, f[2] * 24], 2, 350)
+  boost(s, 1.5, 3500)
+  s.burnUntil = now() + 3500
+  s.fireAt = null
+  preset("orangeFirecrackerLarge", s.pos)
+  trail(s, 3500, "pixel_puff_6", [255, 130, 40], 0.5)
+  soundAt(s.pos, "cannonFire1", 0.4, 1.6)
+  return true
+}
+// 走った跡に、少しずつ間をあけて炎を置く
+function leaveFire(s) {
+  if (s.fireAt && dist3(s.fireAt, s.pos) < 1.5) return
+  s.fireAt = s.pos.slice()
+  addFire(s, s.pos, 4000)
+}
+function useFireRing(s) {
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2
+    addFire(s, [s.pos[0] + Math.cos(a) * 4.5, s.pos[1] + 1, s.pos[2] + Math.sin(a) * 4.5], 5000)
+  }
+  ring(s.pos, 4.5, [255, 150, 50], "pixel_puff_6", 0.8)
+  preset("redFirecrackerLarge", s.pos)
+  shake(s, 0.3, 200)
+  soundAt(s.pos, "cannonFire2", 0.6, 1.3)
+  big(s, "炎の輪!", COL.orange, 36)
+  return true
+}
+function tickFires() {
+  fires = fires.filter((g) => g.until > now() && ownerHere(g, "flame"))
+  fires.forEach((g, i) => {
+    if ((tickN + i) % 8 === 0) burst([g.pos[0], g.pos[1] + 0.2, g.pos[2]], "pixel_puff_6", 7, i % 2 ? [255, 90, 30] : [255, 180, 50], { r: 0.45, h: 0.5, power: 2, size: 0.55, life: 0.6, dir1: [-0.1, 0.8, -0.1], dir2: [0.1, 1.4, 0.1] })
+    for (const o of targets(g.owner)) {
+      if ((o.burnSafe || 0) > now() || allied(g.owner, o) || o.role === "frozen" || o.safeUntil > now() || iced(o)) continue
+      if (flatDist(o.pos, g.pos) < 1.1 && o.pos[1] > g.pos[1] - 0.6 && o.pos[1] < g.pos[1] + 1.5) burn(o, g)
+    }
+  })
+}
+function burn(o, g) {
+  o.burnSafe = now() + 2000
+  const v = flat([o.pos[0] - g.pos[0], 0, o.pos[2] - g.pos[2]])
+  fling(o, [(v[0] || 0) * 5, 9, (v[2] || 0) * 5], 1, 300, true)
+  slow(o, 0.4, 2000)
+  preset("orangeFirecrackerSmall", o.pos)
+  trail(o, 1500, "pixel_puff_6", [255, 130, 40], 0.5)
+  soundAt(o.pos, "firecracker1", 0.5, 1.2)
+  big(o, "あちち!", COL.orange, 40)
+  shake(o, 0.4, 250)
+  small(g.owner, o.name.slice(0, 16) + " が炎に触れた!", COL.orange)
+}
+
+// --- トリックスター ---
+// ほかの Kit の、狙う相手がいなくても使える技だけを集めた物
+const TRICKS = {
+  main: [["runner", "main"], ["jumper", "sub"], ["blaster", "main"], ["teleporter", "main"], ["phantom", "main"], ["glider", "main"]],
+  sub: [["runner", "sub"], ["ninja", "sub"], ["guardian", "sub"], ["glider", "sub"], ["phantom", "sub"]],
+}
+// 次に出る技
+function trickOf(s, slot) {
+  const list = TRICKS[slot]
+  if (s.trick[slot] === undefined) s.trick[slot] = fl(Math.random() * list.length)
+  const [kit, part] = list[s.trick[slot]]
+  return KITS[kit][part]
+}
+function useTrick(slot) {
+  return (s, d) => {
+    const ok = trickOf(s, slot).use(s, d)
+    if (ok !== true) return ok
+    const n = TRICKS[slot].length
+    s.trick[slot] = (s.trick[slot] + 1 + fl(Math.random() * (n - 1))) % n   // 同じ技は続かない
+    small(s, "次: " + trickOf(s, slot).name, COL.green)
+    return true
+  }
+}
+
+// --- バウンサー ---
+function useBall(s, d) {
+  const f = flat(d)
+  fling(s, [f[0] * 12, -26, f[2] * 12], 0, 250)
+  s.ball = now()
+  trail(s, 600, "bubble", [255, 235, 90], 0.45)
+  soundAt(s.pos, "sweep6", 0.6, 1)
+  return true
+}
+function useBallMode(s, d) {
+  const f = flat(d)
+  s.ballUntil = now() + 5000
+  fling(s, [f[0] * 16, 13, f[2] * 16], 1, 450)
+  big(s, "ボールモード!", COL.green, 36)
+  preset("bouncinessOuter", s.pos)
+  soundAt(s.pos, "bigDrumSwish2", 0.7, 1.5)
+  return true
+}
+// 着地したときに跳ね返る。急降下からなら高く、ボールモードなら敵をひるませる
+function ballLand(s) {
+  const t = now()
+  const drop = s.ball && t - s.ball < 3000
+  const mode = s.ballUntil > t && t - s.flungAt > 250   // 跳ねた直後は、まだ立っていると返ることがある
+  s.ball = 0
+  if ((!drop && !mode) || s.role === "frozen" || s.hold || iced(s)) return
+  s.ballAt = t
+  s.lookDir = look(s)
+  const f = flat(s.lookDir)
+  fling(s, [f[0] * 17, drop ? 17 : 13, f[2] * 17], 1, 500)
+  preset("bouncinessInner", s.pos)
+  ring(s.pos, 0.8, [255, 235, 90], "bubble", 0.5)
+  burst(s.pos, "bubble", 16, [255, 235, 90], { power: 7, size: 0.4, dir1: [-0.6, 0.6, -0.6], dir2: [0.6, 1.2, 0.6] })
+  trail(s, 500, "bubble", [255, 235, 90], 0.45)
+  soundAt(s.pos, "bigDrumSwish2", 0.6, drop ? 1.5 : 1.8)
+  comboUp(s, "バウンド")
+  if (s.ballUntil <= t) return
+  const list = foes(s, 4)
+  for (const o of list) { slow(o, 0.45, 1500); big(o, "ドスン!", COL.gold, 36); shake(o, 0.5, 250) }
+  if (list.length) { preset("stomp", s.pos, 2); ring(s.pos, 4, [255, 235, 90], "glint", 0.6) }
 }
 
 // --- テレポーター ---
@@ -3797,6 +4049,8 @@ tick = () => {
     if (build) guard("build", build.phase === "plan" ? planStep : placeStep)
     if (temps.length) guard("temps", tickTemps)
     if (traps.length) guard("traps", tickTraps)
+    if (portals.length) guard("portals", tickPortals)
+    if (fires.length) guard("fires", tickFires)
     for (const m of rooms.slice()) guard("match", () => inRoom(m, matchTick))
     guard("practice", tickPractice)
     if (now() >= nextSecAt) { nextSecAt = now() + 1000; everySecond() } else {

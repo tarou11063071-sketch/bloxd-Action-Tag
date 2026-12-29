@@ -271,7 +271,7 @@ class Sim {
         q[a] += p.vel[a] * dt
         if (this.free(q)) p.pos = q
         else {
-          if (a === 1 && p.vel[1] < 0) { p.ground = true; p.pos[1] = Math.round(p.pos[1] * 1000) / 1000; const f = Math.floor(q[1] + 0.001) + 1; const l = [p.pos[0], f, p.pos[2]]; if (this.free(l) && f - p.pos[1] < 0.2) p.pos = l }
+          if (a === 1 && p.vel[1] < 0) { p.ground = true; p.airJumps = 0; p.pos[1] = Math.round(p.pos[1] * 1000) / 1000; const f = Math.floor(q[1] + 0.001) + 1; const l = [p.pos[0], f, p.pos[2]]; if (this.free(l) && f - p.pos[1] < 0.2) p.pos = l }
           p.vel[a] = 0
         }
       }
