@@ -1515,6 +1515,55 @@ test("部屋: 3部屋の同時プレイを自動で続けても混ざらない",
   clean(s)
 })
 
+test("観戦中: 試合の途中でもロビーと練習部屋へ行け、次の試合にも出られる", () => {
+  const { s, ids } = match(6, "hot_potato", { player: { creative: true } })
+  spread(s, ids)
+  const [a, b] = role(s, "bomb")
+  // 生きている間は抜けられない
+  s.say(a, "!lobby"); s.say(a, "!practice")
+  assert.ok(st(s, a, "role") === "bomb" && s.said(/試合中はロビーへ戻れません/) && s.said(/試合中は入れません/))
+  s.until(() => role(s, "spec").length === 2, 31, "爆発")
+  s.step(21)
+  assert.match(s.players[a].text.middleTextUpper, /4番: ロビー {2}5番: 練習部屋/)
+  const coins = st(s, a, "coins")
+  // 能力の連打 (1・2 番) では動かない
+  s.use(a, 0); s.use(a, 1)
+  assert.strictEqual(st(s, a, "role"), "spec")
+  // 4 番でロビー。右クリックが二重に届いても、ショップは開かない
+  s.players[a].opened = null
+  s.use(a, 3)
+  s.cb("onPlayerAltAction", a, 0, 0, 0, "Air", null)
+  assert.ok(st(s, a, "role") === "lobby" && !s.players[a].opened, "ショップが開いた")
+  // 5 番で練習部屋
+  s.use(b, 4)
+  s.cb("onPlayerAltAction", b, 0, 0, 0, "Air", null)
+  assert.ok(st(s, b, "practice") && st(s, b, "role") === "practice")
+  s.secs(1.5)
+  assert.ok(s.eval(`inArena(P["${b}"].pos, 0, ROOM)`))
+  for (const id of [a, b]) {
+    const p = s.players[id]
+    assert.ok(p.set.canSee === true && p.opts.canFly === false && p.text.middleTextUpper === "" && st(s, id, "room") === null)
+    assert.strictEqual(st(s, id, "st.games"), 1)
+  }
+  assert.strictEqual(st(s, a, "coins"), coins + 10)
+  assert.ok(s.players[a].opts.creative === true && s.players[b].opts.creative === false)
+  assert.ok(s.players[a].pos[0] > 41, "ロビーにいない")
+  // 元の試合は残りの人で続き、抜けた 2 人は別のステージで次の試合を始められる
+  assert.ok(s.eval("rooms[0].phase === 'play' && rooms[0].ids.length === 4"))
+  s.until(() => roomsOf(s).length === 2, 25, "次の試合")
+  const r = roomsOf(s)
+  assert.ok(r[1].ids.slice().sort().join() === [a, b].sort().join() && r[1].stage !== r[0].stage)
+  assert.strictEqual(st(s, b, "practice"), false)
+  // 元の試合が終わっても、抜けた人の記録と報酬は二重に付かない
+  const before = [a, b].map((id) => st(s, id, "st.games"))
+  s.eval("inRoom(rooms[0], () => endMatch(players(), 'x', '#ffffff'))")
+  assert.deepStrictEqual([a, b].map((id) => st(s, id, "st.games")), before)
+  // 結果の表示中は、自動で戻るのを待つ
+  s.secs(8)
+  assert.ok(role(s, "lobby").length >= 4 || roomsOf(s).length === 2)
+  clean(s)
+})
+
 const JP = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/
 // 英語の人に届く文字を集め、日本語が残っていたら失敗させる
 function watchEnglish(s) {

@@ -682,7 +682,8 @@ const LANGS = {
     "人 / 爆弾 x": " / bombs x",
     "爆弾持ちは ": "Bomb holders: ",
     "人!": "!",
-    "脱落 - 観戦中": "You are out - spectating",
+    "脱落 - 観戦中  (4番: ロビー  5番: 練習部屋)": "You are out - spectating  (slot 4: lobby  slot 5: practice)",
+    "試合中はロビーへ戻れません": "You cannot return to the lobby during a match",
     "モード": "Mode",
     "練習部屋": "Practice Room",
     "次の試合": "Next match",
@@ -789,7 +790,7 @@ const LANGS = {
     "あなたが爆弾持ち!": "You have the bomb!",
     "爆発! 脱落...": "Boom! You are out...",
     " が爆発した!": " blew up!",
-    "観戦モード: ジャンプ 2 回で飛べます": "Spectating: double-tap jump to fly",
+    "観戦モード: ジャンプ 2 回で飛べます。4番のアイテムでロビー、5番で練習部屋へ行けます": "Spectating: double-tap jump to fly. Item 4 returns to the lobby, item 5 goes to the practice room",
     "ステージ: ": "Stage: ",
     "あなたは ": "Role: ",
     "1人なので練習モードです (コインと勝敗なし)": "You are alone, so this is practice (no coins or wins)",
@@ -844,7 +845,7 @@ const LANGS = {
     "PARKOUR TAG ARENA へようこそ。アイテムかNPCを右クリックすると、Kit・投票・称号・練習部屋を使えます。": "Welcome to PARKOUR TAG ARENA. Right-click an item or NPC to use kits, voting, titles and the practice room.",
     "マップが未建築です。!buildmap を実行してください。": "The map is not built yet. Run !buildmap.",
     "着地失敗!": "Bad landing!",
-    "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  試合への参加の切り替え   !lang  言語": "!shop  kit shop   !vote <mode>  !stage <stage>  vote   !kit <kit>  equip   !title  titles   !practice [kit]  enter or leave practice   !stats  your stats   !afk  join or sit out   !lang  language",
+    "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !afk  試合への参加の切り替え   !lang  言語": "!shop  kit shop   !vote <mode>  !stage <stage>  vote   !kit <kit>  equip   !title  titles   !practice [kit]  enter or leave practice   !lobby  back to lobby   !stats  your stats   !afk  join or sit out   !lang  language",
     "モード: ": "Modes: ",
     "ステージ: 1": "Stages: 1",
     "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug": "Admin: !buildmap  !start [mode] [stage]  !stop  !coins [name] <amount>  !debug",
@@ -1382,7 +1383,7 @@ function drawHud(s) {
     opt(s, "RightInfoText", text)
     opt(s, "middleTextTop", top || "")
   }
-  opt(s, "middleTextUpper", s.role === "frozen" && M && M.phase === "play" ? [txt("氷漬け - 味方のタッチで復活", COL.ice, 24, true)] : s.role === "spec" && M && M.phase === "play" ? [txt("脱落 - 観戦中", COL.gray, 24, true)] : "")
+  opt(s, "middleTextUpper", s.role === "frozen" && M && M.phase === "play" ? [txt("氷漬け - 味方のタッチで復活", COL.ice, 24, true)] : s.role === "spec" && M && M.phase === "play" ? [txt("脱落 - 観戦中  (4番: ロビー  5番: 練習部屋)", COL.gray, 24, true)] : "")
   updateBoard(s)
 }
 function lobbyStatus() {
@@ -2731,7 +2732,11 @@ function spectate(s) {
   opt(s, "canFly", true)
   teleport(s, ap(...stage.watch))
   syncMove(s)
-  say(s, "観戦モード: ジャンプ 2 回で飛べます", COL.gray)
+  // 能力の連打で間違って押さないように、直前まで使っていた 1・2 番は空けておく
+  call("setItemSlot", s.id, 3, "Red Concrete", null, { customDisplayName: "ロビーへ戻る", customDescription: "右クリックで戻る" })
+  call("setItemSlot", s.id, 4, "Iron Sword", null, { customDisplayName: "練習部屋", customDescription: "右クリックで入る" })
+  opt(s, "highlightedHotbarSlots", [3, 4])
+  say(s, "観戦モード: ジャンプ 2 回で飛べます。4番のアイテムでロビー、5番で練習部屋へ行けます", COL.gray)
 }
 
 // 待っている人の部屋を作って始める。多すぎるときは空いているステージに分け、同じモードに投票した人をまとめる
@@ -2904,14 +2909,25 @@ function closeMatch() {
   clearTemps()
   rooms = rooms.filter((m) => m !== M)
   M = null
-  if (lobbyEndsAt) lobbyEndsAt = Math.max(lobbyEndsAt, now() + 8000)   // ほかの人が数えている途中なら、戻った人も準備できるように
-  for (const s of list) {
-    s.inMatch = false
-    s.room = null
-    if (s.creative) call("setClientOption", s.id, "creative", true)
-    enterLobby(s)
-  }
+  for (const s of list) backToLobby(s)
   votesChanged()
+}
+function backToLobby(s) {
+  if (lobbyEndsAt) lobbyEndsAt = Math.max(lobbyEndsAt, now() + 8000)   // ほかの人が数えている途中なら、戻った人も準備できるように
+  s.inMatch = false
+  s.room = null
+  if (s.creative) call("setClientOption", s.id, "creative", true)
+  enterLobby(s)
+}
+// 脱落した人が、試合の終わりを待たずにロビーへ戻る。参加の報酬と記録は、ここで先に付ける
+function leaveSpec(s) {
+  if (!M || M.phase !== "play" || s.role !== "spec") return false
+  recordMatch(s, false, CFG.coin.join, false)
+  s.coins += CFG.coin.join
+  M.ids = M.ids.filter((id) => id !== s.id)
+  backToLobby(s)
+  showCoins(s, CFG.coin.join)
+  return true
 }
 function leaveMatch(s) {
   if (!M || M.ids.indexOf(s.id) < 0) return
@@ -3071,6 +3087,7 @@ function enterLobby(s) {
   opt(s, "airJumpCount", 0)
   opt(s, "customButtons", [])
   opt(s, "crosshairText", "")
+  opt(s, "highlightedHotbarSlots", [])
   opt(s, "movementBasedFovScale", 1)
   opt(s, "middleTextLower", "")
   applyLook(s)
@@ -3125,7 +3142,7 @@ const DUMMY_SPOTS = [
   { name: "練習人形 A", p: [10, 0, 11.5] }, { name: "練習人形 B", p: [14, 0, 11.5] }, { name: "動く人形", p: [12, 0, 7.5], walk: 3.5 },
 ]
 function enterPractice(s, key) {
-  if (s.inMatch) return say(s, "試合中は入れません", COL.gray)
+  if (s.inMatch && !leaveSpec(s)) return say(s, "試合中は入れません", COL.gray)
   if (!mapReady || build) return say(s, "マップの準備中です", COL.gray)
   if (s.practice) {
     if (key && key !== s.mKit) {
@@ -3821,7 +3838,12 @@ function rightClick(id, target) {
   if (!s) return
   const slot = call("getSelectedInventorySlotI", id)
   if (s.practice && slot === 2) return openShop(s, "practice")
-  if (s.practice && slot === 3) return enterLobby(s)
+  if (s.practice && slot === 3) { s.shopAt = now(); return enterLobby(s) }   // 1 回の右クリックが二重に届いても、ロビーの 1 番 (ショップ) を開かない
+  if (s.role === "spec") {
+    if (slot === 3 && leaveSpec(s)) s.shopAt = now()
+    if (slot === 4) enterPractice(s)
+    return
+  }
   if (s.practice && slot === 4) return toggleJoin(s)
   if (s.inMatch || s.practice) return useItem(s, slot === 0 && byItem(KITS[s.mKit]) ? "main" : "sub")
   if (!mapReady) return
@@ -3888,7 +3910,7 @@ const findKit = (w) => KIT_KEYS.filter((k) => k === String(w).toLowerCase() || K
 
 const COMMANDS = {
   help(s) {
-    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !stats  記録   !afk  試合への参加の切り替え   !lang  言語", COL.gray)
+    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !afk  試合への参加の切り替え   !lang  言語", COL.gray)
     say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + MODES[k].name).join("  "), COL.gray)
     say(s, "ステージ: " + STAGE_KEYS.map((k, i) => (i + 1) + "=" + STAGES[k].name).join("  "), COL.gray)
     if (isAdmin(s)) say(s, "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug", COL.gold)
@@ -3921,6 +3943,10 @@ const COMMANDS = {
     enterPractice(s, key)
   },
   stats(s) { say(s, "コイン " + s.coins + "   勝利 " + s.wins + "   タッチ " + s.tags + "   最高 " + s.st.bestStreak + "連勝   Kit " + s.kits.length + "/" + KIT_KEYS.length + "   最高コンボ " + s.st.bestCombo + "   称号 " + s.titles.length + "/" + TITLES.length, COL.gold) },
+  lobby(s) {
+    if (s.practice) return enterLobby(s)
+    if (s.inMatch && !leaveSpec(s)) say(s, "試合中はロビーへ戻れません", COL.gray)
+  },
   afk: toggleJoin,
   lang(s, a) {
     const w = String(a[0] || "").toLowerCase()
