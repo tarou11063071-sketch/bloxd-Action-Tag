@@ -848,7 +848,7 @@ test("スパイダー: ウェブは6ブロック以内の敵だけを2.5秒遅�
   r = ability("spider", 1, [20.5, 0, 3.5], [0, 0, 1], { before: (s, me, ot) => ot.forEach((o, i) => put(s, o, 20.5 + (i ? -4 : 4), 0, 3.5)) })
   const oni = role(r.s, "oni")[0], ally = role(r.s, "runner").filter((i) => i !== r.me)[0]
   r.s.step(2)
-  assert.ok(r.p.opts.speedMultiplier === RUN && r.s.players[oni].opts.speedMultiplier <= 0.31 * RUN && r.s.players[ally].opts.speedMultiplier === RUN)
+  assert.ok(r.p.opts.speedMultiplier <= 1.04 * RUN && r.p.opts.speedMultiplier >= RUN && r.s.players[oni].opts.speedMultiplier <= 0.31 * RUN && r.s.players[ally].opts.speedMultiplier === RUN)
   assert.ok(r.s.players[oni].effects.Slowness)
   r.s.secs(2.6)
   assert.ok(r.s.players[oni].opts.speedMultiplier === RUN && !r.s.players[oni].effects.Slowness)
@@ -1234,6 +1234,85 @@ test("罠師: 罠は敵に見えず、同時に3個まで。かかると光っ�
   // 持ち主が抜けたら罠も消える
   s.leave(me); s.secs(0.2)
   assert.strictEqual(s.eval("traps.length"), 0)
+  clean(s)
+})
+
+test("コンボ: スライディング・スライドジャンプ・着地ジャンプをつなぐと速くなり、5つで能力が戻る", () => {
+  const { s, ids } = match(3, "infection", { kit: "engineer" })
+  spread(s, ids)
+  const me = role(s, "runner")[0], p = s.players[me]
+  const n = () => st(s, me, "combo")
+  const start = () => { p.crouch = false; p.move = [0, 0]; p.jump = false; put(s, me, 3.5, 0, 36.5); s.eval(`P["${me}"].combo = 0; P["${me}"].slideAt = 0`); s.step(8) }
+  // 立ったまましゃがんでも滑らない
+  start(); p.crouch = true; s.step(4)
+  assert.strictEqual(n(), 0)
+  // 走りながらしゃがむと、走るより遠くへ進む。押しっぱなしで 2 回は滑らない
+  const dash = (crouch) => { start(); p.move = [1, 0]; s.step(8); const x = p.pos[0]; p.crouch = crouch; s.step(8); return p.pos[0] - x }
+  const run = dash(false), slide = dash(true)
+  assert.ok(slide > run * 1.15 && n() === 1, "滑らない " + slide + " / " + run)
+  s.secs(1.5)
+  assert.strictEqual(n(), 1)
+  // 滑っている間のジャンプは、普通のジャンプより遠くて高い
+  const leap = (crouch) => {
+    start(); p.move = [1, 0]; s.step(8); p.crouch = crouch; s.step(4)
+    const x = p.pos[0]; let top = 0
+    p.jump = true; s.step(); p.jump = false
+    for (let i = 0; i < 40 && !p.ground; i++) { s.step(); top = Math.max(top, p.pos[1] - 120) }
+    return [p.pos[0] - x, top]
+  }
+  const plain = leap(false), big = leap(true)
+  console.log("    走り " + run.toFixed(1) + " / スライディング " + slide.toFixed(1) + "   ジャンプ " + plain.map((v) => v.toFixed(1)) + " / スライドジャンプ " + big.map((v) => v.toFixed(1)))
+  assert.ok(big[0] > plain[0] * 1.25 && big[1] > plain[1] + 0.8 && n() === 2, "大ジャンプにならない")
+  assert.ok(p.opts.speedMultiplier > 1.05 * RUN && /2 COMBO/.test(p.text.middleTextLower), p.text.middleTextLower)
+  // 着地した瞬間に跳ぶとつながり、能力も足すと 5 コンボで能力がすぐ戻る
+  s.step(2); p.jump = true; s.step(); p.jump = false
+  assert.strictEqual(n(), 3, "着地ジャンプが数えられない")
+  s.until(() => p.ground, 3, "着地"); s.step(8)
+  put(s, me, 10.5, 0, 36.5); p.move = [0, 0]; s.step()
+  act(s, me, 0)
+  assert.ok(n() >= 5, "コンボ " + n())
+  s.step()
+  assert.ok(st(s, me, "cd").main <= s.t, "能力が戻らない")
+  // 何もしないとすぐ終わる。最高記録は残る
+  const best = n()
+  put(s, me, 20.5, 0, 36.5)   // ジャンプ台から離す
+  s.secs(4)
+  assert.ok(n() === 0 && p.text.middleTextLower === "" && st(s, me, "comboBest") >= best)
+  assert.strictEqual(p.opts.speedMultiplier, RUN)
+  // 同じ技だけでは 3 までしか増えず、いずれ途切れる
+  let max = 0
+  put(s, me, 3.5, 0, 36.5)
+  p.jump = true
+  for (let i = 0; i < 300; i++) { p.move = [p.pos[0] > 30 ? -1 : p.pos[0] < 6 ? 1 : p.move[0] || 1, 0]; s.step(); max = Math.max(max, n()) }
+  p.jump = false; p.move = [0, 0]
+  assert.strictEqual(max, 3, "跳び続けるだけで " + max)
+  // 凍っている間は滑れない
+  s.secs(4); s.eval(`iceUp(P["${me}"])`); p.vel = [9, 0, 0]; p.crouch = true; s.step(4)
+  assert.strictEqual(n(), 0)
+  clean(s)
+})
+
+test("コンボ: ギリギリで逃げ切ると2増え、記録と称号が残る", () => {
+  const { s, ids } = match(3, "infection", { kit: "runner" })
+  spread(s, ids)
+  const me = role(s, "runner")[0], oni = role(s, "oni")[0]
+  put(s, me, 10.5, 0, 36.5); put(s, oni, 12.7, 0, 36.5); s.step(4)
+  assert.strictEqual(st(s, me, "combo"), 0, "近づいただけで増えた")
+  put(s, oni, 17.5, 0, 36.5); s.step(4)
+  assert.strictEqual(st(s, me, "combo"), 2)
+  // 続けては数えない
+  put(s, oni, 12.7, 0, 36.5); s.step(4); put(s, oni, 17.5, 0, 36.5); s.step(4)
+  assert.strictEqual(st(s, me, "combo"), 2)
+  s.eval(`P["${me}"].comboBest = 16`)
+  s.say(ids[0], "!stop")
+  s.secs(1)
+  assert.strictEqual(st(s, me, "st.bestCombo"), 0, "中止した試合を数えた")
+  s.say(ids[0], "!start 1"); s.until(() => s.eval("M && M.phase") === "play", 10, "開始")
+  s.eval(`P["${me}"].comboBest = 16; endMatch([], "x", "#ffffff")`)
+  s.secs(3)
+  assert.strictEqual(st(s, me, "st.bestCombo"), 16)
+  assert.ok(st(s, me, "titles").includes("combo"))
+  assert.ok(s.chat.some(([id, m]) => id === me && /最高コンボ: 16 {2}自己ベスト更新/.test(m)))
   clean(s)
 })
 
@@ -1742,6 +1821,7 @@ test("通し: 15人の自動プレイで4モードを3ステージ", () => {
         p.move = [p.dir[0], p.dir[2]]
       }
       p.jump = Math.random() < 0.3
+      if (Math.random() < 0.05) p.crouch = !p.crouch
       if (Math.random() < 0.05) s.use(id, Math.random() < 0.6 ? 0 : 1)
       assert.ok(s.eval(`inArena([${p.pos}], -0.01)`), "脱走 " + s.eval("stage.name") + " " + p.pos)
     }

@@ -50,6 +50,9 @@ const CFG = {
   airDrag: 0.6,          // 空中での減速 (1 が標準。小さいほど勢いが残る)
   surge: 1.2,            // 空中ジャンプ技を決めた後に、少しの間かかる加速
   surgeMs: 1300,
+  comboMs: 3000,         // 技をこの時間内につなぐとコンボが続く
+  comboSpeed: 0.03,      // 1 コンボごとに足が速くなる割合 (8 コンボで頭打ち)
+  slideSpeed: 17,        // スライディングの速さ
   airControl: 1.6,      // 空中での曲がりやすさ (1 が Bloxd の標準)
   speedFov: 1.6,         // 速く動いたときに視野が広がる強さ (1 が標準)
   bufferMs: 350,         // クールタイムがあと少しのときの先行入力を受け付ける時間
@@ -833,6 +836,20 @@ const LANGS = {
     " のコイン: ": "'s coins: ",
     "管理者だけが使えるコマンドです": "Only admins can use this command",
     "!help でコマンド一覧を表示します": "Type !help for the command list",
+    "コンボ: 走りながらしゃがむとスライディング、滑っている間にジャンプで大ジャンプ、着地した瞬間のジャンプで加速。違う技を3秒以内につなぐほど速くなり、5コンボごとに能力がすぐ使えます。": "Combo: crouch while running to slide, jump during a slide for a big leap, and jump right as you land to speed up. Chain different moves within 3s to get faster. Every 5 combo your ability is ready again.",
+    "スライディング": "Slide",
+    "スライドジャンプ": "Slide Jump",
+    "ジャストジャンプ": "Perfect Jump",
+    "二段ジャンプ": "Double Jump",
+    "ジャンプ台": "Jump Pad",
+    "ギリギリ回避": "Close Call",
+    "ギリギリ回避!": "Close call!",
+    "コンボマスター": "Combo Master",
+    "試合で15コンボつなぐ": "Reach a 15 combo in a match",
+    "最高コンボ: ": "Best combo: ",
+    "  自己ベスト更新!": "  New personal best!",
+    "  (自己ベスト ": "  (personal best ",
+    "   最高コンボ ": "   Best combo ",
     "言語 / Language": "Language",
     "右クリックで言語を選ぶ": "Right-click to choose a language",
     "選択中": "Selected",
@@ -1049,7 +1066,7 @@ function flat(d) {
 // 5. プレイヤーの状態と保存
 // ----------------------------------------------------------------------------
 const DB = { coins: "pta_coins", wins: "pta_wins", tags: "pta_tags", kits: "pta_kits", kit: "pta_kit", stats: "pta_stats", title: "pta_title", lang: "pta_lang" }
-const STAT_KEYS = ["games", "rescues", "escapes", "bombWins", "crownWins", "cleanBomb", "bestTags", "streak", "bestStreak", "earned"]
+const STAT_KEYS = ["games", "rescues", "escapes", "bombWins", "crownWins", "cleanBomb", "bestTags", "streak", "bestStreak", "earned", "bestCombo"]
 const newStats = () => STAT_KEYS.reduce((o, k) => { o[k] = 0; return o }, {})
 
 // 称号。value が need 以上になると獲得する (記録から毎回計算するので、獲得済みの一覧は保存しない)
@@ -1067,6 +1084,7 @@ const TITLES = [
   { key: "bomber", name: "爆弾処理班", color: COL.orange, need: 3, text: "爆弾鬼ごっこで3回勝つ", value: (s) => s.st.bombWins },
   { key: "clean", name: "ノータッチ", color: COL.green, need: 1, text: "3人以上の爆弾鬼ごっこで、一度も爆弾を持たずに勝つ", value: (s) => s.st.cleanBomb },
   { key: "crown", name: "王冠の支配者", color: COL.gold, need: 3, text: "王冠争奪戦で3回勝つ", value: (s) => s.st.crownWins },
+  { key: "combo", name: "コンボマスター", color: COL.orange, need: 15, text: "試合で15コンボつなぐ", value: (s) => s.st.bestCombo },
   { key: "streak", name: "連勝街道", color: COL.purple, need: 3, text: "3連勝する", value: (s) => s.st.bestStreak },
   { key: "invincible", name: "不敗神話", color: COL.purple, need: 5, text: "5連勝する", value: (s) => s.st.bestStreak },
   { key: "rich", name: "大富豪", color: COL.gold, need: 2000, text: "試合で合計2000コイン稼ぐ", value: (s) => s.st.earned },
@@ -1127,6 +1145,7 @@ function freshMatchState(kit) {
     noTouchUntil: 0, safeUntil: 0, frozenAt: 0, anchor: null,
     mTags: 0, points: 0, crownSec: 0, survive: 0, firstOni: false, paid: {},
     hist: [], kickAt: 0, dive: 0, floatId: 0, surgeUntil: 0, ...freshAir(),
+    combo: 0, comboUntil: 0, comboLast: "", comboSame: 0, comboBest: 0, landedAt: 0, slideAt: 0, slideDir: null, crouched: false, dangerAt: 0, dodgedAt: 0,
     lookDir: [0, 0, 1],
   }
 }
@@ -1196,6 +1215,7 @@ function credit(a, b, str, color) {
   sound(a, "exp_levelup", 0.7, 1 + Math.min(a.mTags, 8) * 0.06)
   pay(a, CFG.coin.touch, b, "touch")
   refund(a)
+  comboUp(a, "タッチ", 2)
 }
 // タッチや救出に成功したら、移動技をすぐ使えるようにする。待ち時間の無い Kit は代わりにスキルを早める
 function refund(s) {
@@ -1489,6 +1509,7 @@ function syncMove(s) {
   let mul = CFG.runSpeed * (active && s.role !== "spec" ? kit.speed || 1 : 1)
   if (s.surgeUntil > t) mul *= CFG.surge
   if (boosted) mul *= s.boostMul
+  if (s.combo) mul = Math.max(mul, Math.min(mul * (1 + Math.min(s.combo, 8) * CFG.comboSpeed), 3))   // ほかの加速と重なっても速くなりすぎない
   if (slowed) mul *= s.slowMul
   opt(s, "speedMultiplier", stuck ? 0.001 : Math.round(mul * 1000) / 1000)
   opt(s, "jumpAmount", stuck ? 0.001 : slowed && s.slowMul < 0.4 ? 5 : CFG.jumpPower)
@@ -1615,11 +1636,12 @@ function fire(s, slot, quiet) {
     return false
   }
   if (slot === "main") s.surgeUntil = t + CFG.surgeMs
-  if (!a.cd) return true
+  if (!a.cd) { comboUp(s, a.name); return true }
   s.cd[slot] = t + a.cd
   s.cooling[slot] = true
   giveItem(s, slot)
   if (slot === "main" || !byItem(KITS[s.mKit])) call("initiateMiddleScreenBar", s.id, a.cd)
+  comboUp(s, a.name)   // 待ち時間を付けた後に数える (5 コンボ目なら、いま使った能力もすぐ戻る)
   return true
 }
 // アイテム型は 1 番が通常能力で 2 番がスキル。常時型は 1 番がスキル
@@ -1658,6 +1680,7 @@ function tickAir(s) {
   // 上に 2 段以上続く列は、足場ではなく密着している壁
   if (st && st.some((b) => !solid(b[0], b[1] + 1, b[2]) || !solid(b[0], b[1] + 2, b[2]))) {
     if (s.dive) diveLand(s)
+    if (s.airTicks >= 6) s.landedAt = t
     const f = t - s.flungAt < 250 ? { floatUntil: s.floatUntil } : null   // 地上から飛び立った直後は、まだ立っていると返ることがある
     Object.assign(s, freshAir(), f, f && { flungAt: s.flungAt })
     return allowJump(s)
@@ -1683,7 +1706,105 @@ function onJump(s) {
   if (!playing(s) || s.hold || s.role === "frozen" || iced(s)) return
   // 通知が少し遅れて届き、もう足が離れていることがある。離れた直後の最初のジャンプは、地面からのジャンプとして扱う
   const first = s.airTicks <= 2 && !s.offGround
-  if (first || onGround(s)) { Object.assign(s, freshAir(), { offGround: true }); allowJump(s) } else if (now() - s.jumpedAt > 60) airJump(s)
+  if (first || onGround(s)) {
+    // 着地を見る前に次のジャンプが届くこともあるので、長く空中にいた直後も着地の瞬間とみなす
+    const just = s.airTicks >= 6 || now() - s.landedAt < 250
+    Object.assign(s, freshAir(), { offGround: true, landedAt: 0 })
+    groundJump(s, just)
+    allowJump(s)
+  } else if (now() - s.jumpedAt > 60) airJump(s)
+}
+const COMBO_HELP = "コンボ: 走りながらしゃがむとスライディング、滑っている間にジャンプで大ジャンプ、着地した瞬間のジャンプで加速。違う技を3秒以内につなぐほど速くなり、5コンボごとに能力がすぐ使えます。"
+// --- コンボ: 全 Kit 共通。技をつなぐほど足が速くなり、音が上がっていく ---
+const COMBO_NOTES = [0, 2, 4, 7, 9, 12, 14, 16, 19]   // 半音の数。耳に痛くない高さで止める
+function comboUp(s, label, n) {
+  const t = now()
+  if (s.dummy || !playing(s)) return
+  if (s.comboUntil < t) s.combo = 0
+  s.comboSame = label === s.comboLast ? s.comboSame + 1 : 0
+  s.comboLast = label
+  // 同じ技の繰り返しで増えるのは 3 まで、時間が延びるのは 4 回まで。別の技をはさむとまた増える
+  if (s.comboSame < 4) s.comboUntil = t + CFG.comboMs
+  if (s.combo < 3 || s.comboSame < 2) {
+    const before = s.combo
+    s.combo += n || 1
+    s.comboBest = Math.max(s.comboBest, s.combo)
+    sound(s, "harp_pling", 0.4, 0.7 * Math.pow(2, COMBO_NOTES[Math.min(s.combo, COMBO_NOTES.length) - 1] / 12))
+    if (Math.floor(s.combo / 5) > Math.floor(before / 5)) comboBonus(s)
+  }
+  if (s.combo >= 4 && s.invisUntil < t && (!s.trail || s.trail.until < t + 300)) trail(s, 1200, "glint", s.combo >= 8 ? [255, 215, 90] : [120, 230, 255], 0.4)
+  comboHud(s)
+}
+// 5 コンボごとのごほうび: 能力がすぐ使える
+function comboBonus(s) {
+  refund(s)
+  big(s, s.combo + " COMBO!", s.combo >= 10 ? COL.gold : COL.green, 44, 900)
+  ring(s.pos, 1.1, s.combo >= 10 ? [255, 215, 90] : [120, 255, 180], "glint", 0.5)
+  shake(s, 0.12, 120)
+  sound(s, "exp_levelup", 0.45, 1.1)
+}
+function comboHud(s) {
+  const n = s.combo > 1 ? Math.ceil((s.comboUntil - now()) / CFG.comboMs * 10) : 0
+  const c = s.combo >= 10 ? COL.gold : s.combo >= 5 ? COL.green : COL.white
+  opt(s, "middleTextLower", n > 0 ? [txt(s.combo + " COMBO", c, 24 + Math.min(s.combo, 10), true), txt("  " + s.comboLast + "\n", COL.gray, 16), txt("■".repeat(n), c, 10), txt("■".repeat(10 - n), COL.dark, 10)] : "")
+}
+function tickCombo(s) {
+  if (s.combo && (s.comboUntil < now() || s.role === "frozen")) {
+    s.combo = 0
+    s.comboLast = ""
+    comboHud(s)
+  } else if (s.combo > 1 && tickN % 4 === 0) comboHud(s)
+}
+// 走りながらしゃがむとスライディング。空中でしゃがんだまま着地してもよい
+function tickSlide(s) {
+  const down = call("isPlayerCrouching", s.id) === true
+  if (!down) { s.crouched = false; return }
+  if (s.crouched || s.airTicks > 0 || s.hold || s.role === "frozen" || iced(s) || now() - s.slideAt < 1000) return
+  s.crouched = true
+  const v = call("getVelocity", s.id) || [0, 0, 0]
+  if (Math.sqrt(v[0] * v[0] + v[2] * v[2]) < 5) return
+  s.slideAt = now()
+  s.slideDir = flat(v)
+  const k = CFG.slideSpeed
+  fling(s, [s.slideDir[0] * k, 0, s.slideDir[2] * k], 6, 350)
+  trail(s, 450, "generic_2", [210, 215, 225], 0.5)
+  soundAt(s.pos, "drumSwish1", 0.4, 1.2)
+  comboUp(s, "スライディング")
+}
+// 地面からのジャンプ。滑っている間なら大きく跳び、着地した瞬間なら勢いが続く
+function groundJump(s, just) {
+  const t = now()
+  if (s.slideDir && t - s.slideAt < 700) {
+    const d = s.slideDir
+    s.slideDir = null
+    fling(s, [d[0] * CFG.slideSpeed, 11.5, d[2] * CFG.slideSpeed], 1, 450)
+    ring(s.pos, 0.8, [220, 235, 255], "glint", 0.45)
+    soundAt(s.pos, "sweep6", 0.5, 1.4)
+    return comboUp(s, "スライドジャンプ")
+  }
+  const v = just && call("getVelocity", s.id)
+  if (!v || Math.sqrt(v[0] * v[0] + v[2] * v[2]) < 4) return
+  s.surgeUntil = Math.max(s.surgeUntil, t + 700)
+  burst(s.pos, "glint", 8, [255, 255, 255], { r: 0.5, h: 0.2, power: 3, size: 0.35, life: 0.4 })
+  comboUp(s, "ジャストジャンプ")
+}
+// 追う側に 2.6 ブロックまで迫られてから逃げ切ると、コンボが 2 増える
+const DODGES = { runner: "oni", alive: "bomb", crown: "chaser" }
+function tickDodge() {
+  const t = now()
+  for (const s of players()) {
+    if (!DODGES[s.role]) { s.dangerAt = 0; continue }
+    const near = withRole(DODGES[s.role]).reduce((m, o) => (iced(o) ? m : Math.min(m, dist3(o.pos, s.pos))), 99)
+    if (near < 2.6 && s.safeUntil < t) s.dangerAt = t
+    else if (s.dangerAt && t - s.dangerAt > 1500) s.dangerAt = 0
+    else if (s.dangerAt && near > 4.5) {
+      s.dangerAt = 0
+      if (t - s.dodgedAt < 3000) continue
+      s.dodgedAt = t
+      small(s, "ギリギリ回避!", COL.gold)
+      comboUp(s, "ギリギリ回避", 2)
+    }
+  }
 }
 function airJump(s) {
   s.airUsed++
@@ -1702,6 +1823,7 @@ function doubleJump(s) {
   fling(s, [v[0] * 1.1, 11, v[2] * 1.1], 0, 400)
   ring(s.pos, 0.7, [255, 215, 90], "glint", 0.45)
   soundAt(s.pos, "drumSwish1", 0.6, 1.5)
+  comboUp(s, "二段ジャンプ")
 }
 // R キー・画面のボタン
 function moveButton(s) {
@@ -1718,6 +1840,8 @@ function tickKit(s) {
   tickTrail(s)
   if (tickN % 4 === 0) aimHint(s)
   tickAir(s)
+  if (tickN % 2 === 0) tickSlide(s)
+  tickCombo(s)
   if (s.mKit === "chrono" && tickN % 5 === 0) {
     s.hist.push({ t: now(), p: s.pos.slice() })
     while (s.hist.length > 16) s.hist.shift()
@@ -2447,6 +2571,7 @@ function bounce(s) {
   burst(s.pos, "arrow", 26, [90, 255, 150], { power: 9, size: 0.5, dir1: [-0.2, 1, -0.2], dir2: [0.2, 1.5, 0.2] })
   trail(s, 700, "arrow", [90, 255, 150], 0.45)
   soundAt(s.pos, "bigDrumSwish2", 0.8, 1.4)
+  comboUp(s, "ジャンプ台")
 }
 function useGate(s) {
   const x = fl(s.pos[0]), z = fl(s.pos[2])
@@ -2587,6 +2712,7 @@ function startMatch(key, stageKey) {
     const r = ROLES[s.role]
     big(s, mode.name, mode.color, 56, 1500)
     small(s, "ステージ: " + stage.name, stage.color)
+    if (s.st.games < 3) say(s, COMBO_HELP, COL.green)   // 慣れるまでの 3 試合だけ
     laterFor(s, 500, () => big(s, "あなたは " + r.label, r.color, 40, 1500))
   }
   if (M.solo) say(list[0], "1人なので練習モードです (コインと勝敗なし)", COL.gray)
@@ -2696,6 +2822,8 @@ function recordMatch(s, won, coins, escaped) {
   k.games++
   k.earned += coins
   k.bestTags = Math.max(k.bestTags, s.mTags)
+  if (s.comboBest > 1) say(s, "最高コンボ: " + s.comboBest + (s.comboBest > k.bestCombo ? "  自己ベスト更新!" : "  (自己ベスト " + k.bestCombo + ")"), COL.gold)
+  k.bestCombo = Math.max(k.bestCombo, s.comboBest)
   k.streak = won ? k.streak + 1 : 0
   k.bestStreak = Math.max(k.bestStreak, k.streak)
   if (won) {
@@ -2813,6 +2941,7 @@ function matchTick() {
       tickKit(s)
       if (!M || M.phase !== "play") return
     }
+    if (tickN % 2 === 0) tickDodge()
     if (tickN % 4 === 0) updateArrows()
     const mode = MODES[M.mode]
     if (mode.everyTick && !M.solo) mode.everyTick()
@@ -2873,6 +3002,7 @@ function enterLobby(s) {
   opt(s, "customButtons", [])
   opt(s, "crosshairText", "")
   opt(s, "movementBasedFovScale", 1)
+  opt(s, "middleTextLower", "")
   applyLook(s)
   syncMove(s)
   refreshShops(s)
@@ -2947,6 +3077,7 @@ function enterPractice(s, key) {
   call("setCameraDirection", s.id, [0, 0, -1])
   big(s, "練習部屋", COL.green, 48, 1500)
   say(s, "能力のアイテムは右クリックで使います。常時型のKitは、空中でもう一度ジャンプすると移動技が出ます。Kitは持っていない物も選べます。" + (s.afk ? "試合への参加はOFFなので、ここにいられます。" : "試合が始まると自動で移動します。ずっと練習したいときは、5番のアイテムで参加をOFFにしてください。"), COL.gray)
+  say(s, COMBO_HELP, COL.green)
 }
 // ホットバー 3 番と 4 番、ショップの表示を今の Kit に合わせる
 function practiceTools(s) {
@@ -3719,7 +3850,7 @@ const COMMANDS = {
     if (a[0] && !key) return COMMANDS.kit(s, [])
     enterPractice(s, key)
   },
-  stats(s) { say(s, "コイン " + s.coins + "   勝利 " + s.wins + "   タッチ " + s.tags + "   最高 " + s.st.bestStreak + "連勝   Kit " + s.kits.length + "/" + KIT_KEYS.length + "   称号 " + s.titles.length + "/" + TITLES.length, COL.gold) },
+  stats(s) { say(s, "コイン " + s.coins + "   勝利 " + s.wins + "   タッチ " + s.tags + "   最高 " + s.st.bestStreak + "連勝   Kit " + s.kits.length + "/" + KIT_KEYS.length + "   最高コンボ " + s.st.bestCombo + "   称号 " + s.titles.length + "/" + TITLES.length, COL.gold) },
   afk: toggleJoin,
   lang(s, a) {
     const w = String(a[0] || "").toLowerCase()
