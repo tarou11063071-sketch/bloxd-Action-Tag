@@ -499,7 +499,7 @@ test("練習部屋: 待機人数に入り、試合が始まると移動。試合
   s.secs(1)
   s.say(late, "!practice engineer")
   s.secs(2)
-  assert.match(s.players[late].text.RightInfoText, /次の試合から参加/)
+  assert.match(s.players[late].text.RightInfoText, /あと1人で開始/)
   s.hit(late, ids[0]); s.hit(ids[0], late)
   act(s, late, 0)
   assert.strictEqual(s.eval("temps.length"), 1)
@@ -1313,6 +1313,205 @@ test("コンボ: ギリギリで逃げ切ると2増え、記録と称号が残�
   assert.strictEqual(st(s, me, "st.bestCombo"), 16)
   assert.ok(st(s, me, "titles").includes("combo"))
   assert.ok(s.chat.some(([id, m]) => id === me && /最高コンボ: 16 {2}自己ベスト更新/.test(m)))
+  clean(s)
+})
+
+// 部屋ごとの状態。ids はその部屋の人
+const roomsOf = (s) => JSON.parse(s.eval("JSON.stringify(rooms.map((m) => ({ stage: STAGE_KEYS.filter((k) => STAGES[k] === m.stage)[0], mode: m.mode, phase: m.phase, ids: m.ids })))"))
+
+test("部屋: 試合中でも別のステージで始まり、同じステージは重ならず、互いに影響しない", () => {
+  const { s, ids } = lobby(3, { kit: "engineer" })
+  s.say(ids[0], "!start infection shaft")
+  s.secs(6)
+  const late = [s.join("L1"), s.join("L2"), s.join("L3")]
+  s.secs(2)
+  assert.match(s.players[late[0]].text.RightInfoText, /試合中の部屋 {2}1 \/ 3/)
+  assert.ok(/試合中/.test(s.players[late[0]].shop.stage.shaft.customTitle) && !s.players[late[0]].shop.stage.shaft.canBuy)
+  s.say(late[0], "!stage shaft")
+  assert.ok(s.said(/ツインシャフト は試合中です/))
+  assert.strictEqual(s.eval("Object.keys(votes.stage).length"), 0)
+  s.say(late[1], "!vote freeze_tag")
+  s.until(() => roomsOf(s).length === 2, 25, "2つ目の部屋")
+  s.secs(5)
+  let r = roomsOf(s)
+  assert.deepStrictEqual(r.map((m) => [m.mode, m.phase, m.ids.slice().sort()]), [["infection", "play", ids], ["freeze_tag", "play", late]])
+  assert.ok(r[0].stage === "shaft" && r[1].stage !== "shaft", "同じステージ")
+  for (const id of late) assert.ok(s.eval(`inArena(P["${id}"].pos, 0, P["${id}"].room.stage)`))
+  assert.match(s.players[ids[0]].text.RightInfoText, /増え鬼[^]*ツインシャフト/)
+  assert.match(s.players[late[0]].text.RightInfoText, /氷鬼/)
+  // 別の部屋の人には、隣に立ってもタッチも能力も届かない
+  const oni = r[0].ids.filter((id) => st(s, id, "role") === "oni")[0]
+  const run = late.filter((id) => st(s, id, "role") === "runner")[0]
+  const home = s.players[oni].pos.slice()
+  s.players[oni].pos = s.players[run].pos.slice()
+  s.eval(`P["${oni}"].pos = P["${run}"].pos.slice()`)
+  s.hit(oni, run)
+  assert.ok(!s.eval(`foes(P["${oni}"], 50)`).some((o) => o.id === run))
+  s.step(2)
+  assert.strictEqual(st(s, run, "role"), "runner")
+  s.players[oni].pos = home
+  // 3 つとも埋まると、次の人は待つ
+  const more = [s.join("M1"), s.join("M2")]
+  s.until(() => roomsOf(s).length === 3, 25, "3つ目の部屋")
+  assert.strictEqual(new Set(roomsOf(s).map((m) => m.stage)).size, 3)
+  const wait = [s.join("W1"), s.join("W2")]
+  s.secs(3)
+  assert.match(s.players[wait[0]].text.RightInfoText, /空き部屋待ち/)
+  s.say(ids[0], "!start 1")
+  assert.ok(s.said(/空いているステージがありません/))
+  // 1 つ終わっても、ほかの部屋は続く。空いたステージで次が始まる
+  s.say(ids[0], "!stop")
+  r = roomsOf(s)
+  assert.ok(r.length === 2 && ids.every((id) => st(s, id, "role") === "lobby" && st(s, id, "room") === null))
+  assert.deepStrictEqual(r[0].ids.slice().sort(), late)
+  s.until(() => roomsOf(s).length === 3 && roomsOf(s)[2].stage === "shaft", 30, "空いたステージ")
+  assert.deepStrictEqual(roomsOf(s)[2].ids.slice().sort(), [...ids, ...wait].sort())
+  // 途中退出は自分の部屋だけに効く
+  s.leave(more[0])
+  s.step(3)
+  assert.deepStrictEqual(roomsOf(s).map((m) => m.ids.length), [3, 1, 5])
+  s.until(() => roomsOf(s).every((m) => m.ids[0] !== more[1]), 15, "人数不足で終わる")
+  clean(s)
+})
+
+test("部屋: 人が多いと空いているステージに分かれ、同じモードに投票した人が集まる", () => {
+  const { s, ids } = lobby(20, { real: true })
+  ids.forEach((id, i) => s.say(id, i < 10 ? "!vote crown_tag" : "!vote hot_potato"))
+  s.until(() => roomsOf(s).length > 0, 25, "開始")
+  const r = roomsOf(s)
+  assert.deepStrictEqual(r.map((m) => [m.mode, m.ids.length]).sort(), [["crown_tag", 10], ["hot_potato", 10]])
+  assert.notStrictEqual(r[0].stage, r[1].stage)
+  s.secs(2)
+  clean(s)
+})
+
+test("鬼と爆弾の数: 人数に合わせて上限なしで増え、爆弾は残りの人数で減っていく", () => {
+  for (const [mode, r, want] of [["infection", "oni", { 2: 1, 5: 1, 6: 2, 10: 3, 15: 4 }], ["freeze_tag", "oni", { 2: 1, 4: 1, 6: 2, 9: 3, 15: 5 }], ["hot_potato", "bomb", { 2: 1, 5: 1, 6: 2, 10: 3, 15: 4 }]]) {
+    for (const n in want) {
+      const { s } = match(Number(n), mode)
+      assert.strictEqual(role(s, r).length, want[n], mode + " " + n + "人")
+    }
+  }
+  const { s, ids } = match(12, "hot_potato")
+  const seen = []
+  while (s.eval("M.phase") === "play") {
+    const hold = role(s, "bomb"), alive = role(s, "alive")
+    seen.push(hold.length + "/" + (hold.length + alive.length))
+    ids.forEach((id, i) => { if (st(s, id, "role") !== "spec") put(s, id, 2.5 + (i % 6) * 6.5, 0, i < 6 ? 3.5 : 36.5) })
+    s.step()
+    assert.match(s.players[hold[0]].text.RightInfoText, new RegExp("生存 {2}" + (hold.length + alive.length) + "人 / 爆弾 x" + hold.length))
+    s.until(() => role(s, "spec").includes(hold[0]), 31, "爆発")
+    for (const id of hold) assert.ok(st(s, id, "role") === "spec" && !s.players[id].nodes.HeadMesh, "爆弾を持っていたのに残った")
+    for (const id of alive) assert.notStrictEqual(st(s, id, "role"), "spec")
+    s.step(21)
+    if (s.eval("M.phase") === "play") assert.match(s.players[hold[0]].text.middleTextUpper, /脱落/)
+  }
+  console.log("    爆弾/生存: " + seen.join("  "))
+  assert.deepStrictEqual(seen, ["3/12", "2/9", "2/7", "1/5", "1/4", "1/3", "1/2"])
+  clean(s)
+})
+
+test("爆弾鬼: 持っている人は必ず脱落する (直前の受け渡し・能力の失敗・退出・持ち主の消失)", () => {
+  // 爆発の直前には渡せない
+  let { s, ids } = match(3, "hot_potato")
+  spread(s, ids)
+  let b = role(s, "bomb")[0], a = role(s, "alive")[0]
+  s.until(() => s.eval("M.roundEndsAt") - s.t < 600, 31, "直前")
+  near(s, b, a); s.hit(b, a); s.step(2); s.hit(b, a)
+  assert.strictEqual(st(s, b, "role"), "bomb")
+  s.secs(1)
+  assert.ok(st(s, b, "role") === "spec" && st(s, a, "role") !== "spec")
+  clean(s)
+  // 誰かの能力の処理が失敗し続けても爆発する
+  ;({ s, ids } = match(4, "hot_potato"))
+  spread(s, ids)
+  b = role(s, "bomb")[0]
+  s.eval("tickKit = () => { throw new Error('x') }; touchNear = () => { throw new Error('y') }")
+  s.secs(31)
+  assert.strictEqual(st(s, b, "role"), "spec")
+  // 地面の読み込みが遅れても、試合中の人をロビーへ戻さない
+  ;({ s, ids } = match(4, "hot_potato"))
+  spread(s, ids)
+  b = role(s, "bomb")[0]
+  const x = s.join("New"), g = s.eval(`(() => { const p = P["${x}"].hold.pos; return [Math.floor(p[0]), p[1] - 1, Math.floor(p[2])].join() })()`)
+  const block = s.world.get(g)
+  s.world.delete(g); s.secs(2)
+  assert.ok(s.eval("mapReady") && ids.every((id) => ["bomb", "alive"].includes(st(s, id, "role"))))
+  s.world.set(g, block); s.secs(1)
+  assert.strictEqual(st(s, x, "hold"), null)
+  s.until(() => st(s, b, "role") === "spec", 31, "爆発")
+  // 持ち主が消えても次の持ち主が決まる。全員が爆弾持ちなら減らす
+  s.eval(`P["${role(s, "bomb")[0]}"].role = "alive"`)
+  s.step(2)
+  assert.strictEqual(role(s, "bomb").length, 1)
+  ;({ s, ids } = match(6, "hot_potato"))
+  spread(s, ids)
+  assert.strictEqual(role(s, "bomb").length, 2)
+  for (const id of role(s, "alive")) s.leave(id)
+  s.step(2)
+  assert.deepStrictEqual([role(s, "bomb").length, role(s, "alive").length], [1, 1])
+  // 脱落した人の頭の飾りは、見えるようになった後にもう一度外す
+  b = role(s, "bomb")[0]
+  const log = []
+  s.onCall = (name, v) => { if (v[0] === b && (name === "updateEntityNodeMeshAttachment" && v[1] === "HeadMesh" || v[1] === "canSee")) log.push(v[1] + "=" + v[2]) }
+  s.until(() => s.eval("rooms.length") === 0, 45, "ロビー")
+  assert.deepStrictEqual(log, ["HeadMesh=null", "canSee=false", "canSee=true", "HeadMesh=null"])
+  clean(s)
+})
+
+test("タッチの判定: 鬼と爆弾持ちは少し広く、助ける側と王冠は元のまま", () => {
+  for (const [mode, a, b, reach] of [["infection", "oni", "runner", 1.5], ["hot_potato", "bomb", "alive", 1.5], ["crown_tag", "chaser", "crown", 1.25]]) {
+    const { s, ids } = match(3, mode)
+    spread(s, ids)
+    const from = role(s, a)[0], to = role(s, b)[0]
+    s.secs(1.1)
+    put(s, to, 10.5, 0, 36.5); put(s, from, 10.5 + reach + 0.06, 0, 36.5); s.step(2)
+    assert.strictEqual(st(s, to, "role"), b, mode + " 遠いのに当たった")
+    put(s, from, 10.5 + reach - 0.06, 0, 36.5); s.step(2)
+    assert.notStrictEqual(st(s, to, "role"), b, mode + " 当たらない")
+    clean(s)
+  }
+})
+
+test("部屋: 3部屋の同時プレイを自動で続けても混ざらない", () => {
+  const { s, ids } = lobby(9, { real: true })
+  const kits = s.eval("KIT_KEYS")
+  ids.forEach((id, i) => { s.eval(`P["${id}"].kits = KIT_KEYS.slice(); P["${id}"].kit = "${kits[(i * 4 + 1) % kits.length]}"`) })
+  s.eval("CFG.roomMax = 3; CFG.modeSec.infection = CFG.modeSec.freeze_tag = CFG.modeSec.crown_tag = 40; CFG.lobbySec = 6; CFG.bombSec = 15")
+  let most = 0, booms = 0, holders = {}, seen = new Set()
+  s.bot = () => {
+    const rooms = roomsOf(s)
+    if (s.eval(`!P["${ids[0]}"].inMatch && !votes.mode["${ids[0]}"]`)) s.say(ids[0], "!vote hot_potato")   // 爆弾の検証が必ず入るように
+    most = Math.max(most, rooms.length)
+    assert.strictEqual(new Set(rooms.map((m) => m.stage)).size, rooms.length, "ステージが重なった")
+    const everyone = rooms.flatMap((m) => m.ids)
+    assert.strictEqual(new Set(everyone).size, everyone.length, "1人が2部屋にいる")
+    for (const m of rooms) {
+      seen.add(m.mode + m.stage)
+      if (m.phase !== "play") continue
+      for (const id of m.ids) {
+        const p = s.players[id]
+        assert.ok(s.eval(`inArena([${p.pos}], -0.01, STAGES.${m.stage})`), "別の場所にいる " + m.stage + " " + p.pos)
+        const r = st(s, id, "role")
+        if (Math.random() < 0.1) { const t = Math.random() * 6.28; p.dir = [Math.cos(t), 0.2, Math.sin(t)]; p.move = [p.dir[0], p.dir[2]] }
+        p.jump = Math.random() < 0.3
+        if (Math.random() < 0.05) p.crouch = !p.crouch
+        if (Math.random() < 0.05) s.use(id, Math.random() < 0.6 ? 0 : 1)
+        if (m.mode === "hot_potato" && r === "bomb" && s.eval(`P["${id}"].room.roundEndsAt`) - s.t <= 500) holders[id] = s.t
+      }
+    }
+    // 直前に爆弾を持っていた人は、1 秒後に全員脱落している
+    for (const id in holders) if (s.t - holders[id] > 1000) { booms++; const r = st(s, id, "role"); assert.ok(r === "spec" || r === "lobby" || st(s, id, "room.phase") !== "play", "爆弾を持っていたのに残った " + r); delete holders[id] }
+  }
+  s.secs(240)
+  s.bot = null
+  s.say(ids[0], "!stop")
+  for (let i = 0; i < 3; i++) s.eval("for (const m of rooms.slice()) inRoom(m, closeMatch)")
+  s.eval("CFG.lobbySec = 999")
+  s.secs(8)
+  assert.strictEqual(s.world.size, world().world.size, "ブロックが残った")
+  console.log("    同時の部屋: " + most + "  モードとステージの組: " + seen.size + "  爆発の確認: " + booms)
+  assert.ok(most === 3 && booms > 0 && seen.size >= 4)
   clean(s)
 })
 

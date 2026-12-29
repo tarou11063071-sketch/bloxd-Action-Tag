@@ -64,7 +64,13 @@ class Sim {
       },
     })
     vm.runInContext((this.wide ? SRC.replace(/wide: [\d.]+/, "wide: " + this.wide) : SRC), this.ctx, { filename: "index.js" })
-    this.eval = (code) => vm.runInContext(code, this.ctx)
+    // 部屋の外では M が null になるので、最初の部屋の中として調べる
+    const run = (code) => vm.runInContext(code, this.ctx)
+    this.eval = (code) => {
+      const keep = run("M")
+      run("M = rooms[0] || null; if (M) stage = M.stage")
+      try { return run(code) } finally { this.ctx.__keep = keep; run("M = __keep") }
+    }
   }
   cb(name, ...args) { return this.ctx[name] ? this.ctx[name](...args) : undefined }
 

@@ -30,7 +30,9 @@ const CFG = {
   lobbySec: 20,
   introSec: 4,           // ルール名 → 3 → 2 → 1 → START!
   resultSec: 6,
-  twoOniFrom: 6,         // この人数以上なら鬼が 2 人 (増え鬼・氷鬼)
+  roomMax: 16,           // 1 部屋の人数の目安。待っている人がこれより多ければ、空いているステージに分ける
+  oniPer: { infection: 4, freeze_tag: 3 },   // 何人につき鬼が 1 人か (上限なし)
+  bombPer: 4,            // 何人につき爆弾が 1 個か。爆発のたびに、残った人数で決め直す
   modeSec: { infection: 120, hot_potato: 0, freeze_tag: 120, crown_tag: 120 },
   bombSec: 30,
   passLockMs: 1000,      // 爆弾・王冠のやり返し防止
@@ -38,6 +40,7 @@ const CFG = {
   // --- タッチ判定 ---
   touchDist: 1.25,       // 近距離判定 (水平)
   touchHeight: 1.9,      // 近距離判定 (高さの差)
+  oniTouch: 0.25,        // 鬼と爆弾持ちは、判定をこの分だけ広げる
 
   // --- コイン ---
   coin: { survive: 5, surviveSec: 10, touch: 10, win: 40, join: 10, crown: 3, crownSec: 5 },
@@ -104,15 +107,16 @@ const MODES = {
 
   hot_potato: {
     name: "爆弾鬼ごっこ", color: COL.orange, icon: "Moonstone Explosive",
-    text: "爆弾を押し付け合う。" + CFG.bombSec + "秒で爆発して脱落。最後の1人が勝ち。",
+    text: "爆弾を押し付け合う。" + CFG.bombSec + "秒で爆発して脱落。最後の1人が勝ち。人数が多いほど爆弾が増える。",
     start(list) {
       for (const s of list) setRole(s, "alive")
-      if (!M.solo) giveBomb(pick(list))
+      if (!M.solo) for (const s of shuffle(list).slice(0, bombCount(list.length))) giveBomb(s)
     },
     begin() { M.roundEndsAt = now() + CFG.bombSec * 1000 },
     touch(a, b) {
-      if (a.role !== "bomb" || b.role !== "alive" || now() < M.passLockUntil) return
-      M.passLockUntil = now() + CFG.passLockMs
+      if (a.role !== "bomb" || b.role !== "alive" || now() < a.lockUntil || now() < b.lockUntil) return
+      if (M.roundEndsAt - now() < 700) return   // 爆発と同時に渡って、持っていた人が助かるのを防ぐ
+      a.lockUntil = b.lockUntil = now() + CFG.passLockMs
       credit(a, b, "爆弾を渡した!", COL.orange)
       setRole(a, "alive")
       boost(a, 1.25, 1000)
@@ -122,11 +126,16 @@ const MODES = {
       hitFx(b.pos, "orangeFirecrackerSmall", "zapAccent1", 0.8, 1)
       tellOthers([a, b], b.name + " が爆弾持ち!", COL.orange)
     },
-    everyTick() { if (now() >= M.roundEndsAt) explode() },
+    everyTick() {
+      if (now() >= M.roundEndsAt) explode()
+      else if (!withRole("bomb").length) nextBombs(players())   // 持ち主がいないまま時間だけ進まないように
+    },
     left(gone) {
       const rest = withRole("alive").concat(withRole("bomb"))
       if (rest.length <= 1) return endMatch(rest, (rest[0] ? rest[0].name : "") + " の勝利!", COL.orange)
-      if (gone.role === "bomb") nextBomb(rest)
+      if (gone.role === "bomb" && !withRole("bomb").length) nextBombs(rest)
+      // 全員が爆弾持ちになったら減らす (全員が同時に脱落しないように)
+      if (!withRole("alive").length) for (const s of withRole("bomb").slice(bombCount(rest.length))) setRole(s, "alive")
     },
   },
 
@@ -365,13 +374,13 @@ for (const k of STAGE_KEYS) {
 // 4. 状態と小道具
 // ----------------------------------------------------------------------------
 const P = {}            // プレイヤーID -> 状態
-let M = null            // 進行中の試合 (null = ロビー)
-let matchSeq = 0
+let rooms = []          // 進行中の試合 (部屋)。1 つのステージに 1 試合まで
+let M = null            // いま処理している部屋の試合。inRoom の中だけで値が入る
 let tickN = 0
 let nextSecAt = 0
 let lobbyEndsAt = 0     // 0 = カウントダウンしていない
 let votes = { mode: {}, stage: {} }   // それぞれ プレイヤーID -> キー
-let stage = STAGES.tower       // 今の試合で使うステージ
+let stage = STAGES.tower       // いま処理している部屋のステージ
 let dummies = []        // 練習部屋の人形
 let sessionSeq = 0
 let tasks = []          // 予約した処理
@@ -404,9 +413,19 @@ function call(name, ...args) {
 function guard(where, fn, fallback) {
   try { return fn() } catch (e) { noteErr(where, e); return fallback }
 }
-// ms 後に実行する。inMatch なら、その試合が終わった時点で取り消す
+// 部屋 m の中の処理として fn を実行する (m が無い・もう終わっているなら、部屋の外として)
+function inRoom(m, fn) {
+  const before = M
+  const enter = (k) => { M = k && rooms.indexOf(k) >= 0 ? k : null; if (M) stage = M.stage }
+  enter(m)
+  try { return fn() } finally { enter(before) }
+}
+const roomOf = (s) => (s && s.room) || null
+// プレイヤー id の操作を、その人がいる部屋の中で処理する
+const guardFor = (where, id, fn, fallback) => guard(where, () => inRoom(roomOf(P[id]), fn), fallback)
+// ms 後に、今と同じ部屋で実行する。inMatch なら、その試合が終わった時点で取り消す
 function later(ms, fn, inMatch) {
-  tasks.push({ at: now() + ms, fn, match: inMatch && M ? M.id : 0 })
+  tasks.push({ at: now() + ms, fn, room: M, only: !!inMatch })
 }
 // later のプレイヤー版。退出したり、試合・練習・ロビーの間を移動したりしたら取り消す
 function laterFor(s, ms, fn) {
@@ -420,8 +439,8 @@ function runTasks() {
   if (!due.length) return
   tasks = tasks.filter((k) => k.at > t)
   for (const k of due) {
-    if (k.match && (!M || M.id !== k.match)) continue
-    guard("task", k.fn)
+    if (k.only && rooms.indexOf(k.room) < 0) continue
+    guard("task", () => inRoom(k.room, k.fn))
   }
 }
 
@@ -443,15 +462,15 @@ const mmss = (ms) => {
 }
 const all = () => Object.keys(P).map((id) => P[id])
 // 試合の参加者 (脱落して観戦中の人は含まない)
-const players = () => (M ? M.ids.map((id) => P[id]).filter((s) => s && s.role !== "spec") : [])
+const players = (m = M) => (m ? m.ids.map((id) => P[id]).filter((s) => s && s.role !== "spec") : [])
 const joined = () => (M ? M.ids.map((id) => P[id]).filter(Boolean) : [])
 const withRole = (role) => joined().filter((s) => s.role === role)
-const inPlay = (s) => !!(M && M.phase === "play" && s && s.inMatch && s.role !== "spec")
+const inPlay = (s) => !!(s && s.inMatch && s.room && s.room.phase === "play" && s.role !== "spec")
 // 能力を使える状態か (試合中か、練習部屋の中)
 const playing = (s) => !!s && (s.practice || inPlay(s))
 const trainees = () => all().filter((s) => s.practice)
 // 能力が届く相手。練習部屋では人形だけ
-const targets = (s) => (s.practice ? dummies : players())
+const targets = (s) => (s.practice ? dummies : players(s.room))
 
 // --- 文字 ---
 // --- 言語 ---
@@ -472,7 +491,7 @@ const LANGS = {
     "鬼の勝利!": "Taggers win!",
     "爆弾鬼ごっこ": "Hot Potato",
     "爆弾を押し付け合う。": "Pass the bomb to someone else. It blows up in ",
-    "秒で爆発して脱落。最後の1人が勝ち。": "s and the holder is out. Last one standing wins.",
+    "秒で爆発して脱落。最後の1人が勝ち。人数が多いほど爆弾が増える。": "s and the holder is out. Last one standing wins. More players, more bombs.",
     "爆弾を渡した!": "Bomb passed!",
     "爆弾を渡された!": "You got the bomb!",
     " が爆弾持ち!": " has the bomb!",
@@ -655,7 +674,15 @@ const LANGS = {
     "能力リセット!": "Ability reset!",
     "スキル短縮!": "Skill ready sooner!",
     "参加しない": "Sitting out",
-    "試合中 (次の試合から参加)": "Match in progress (you join the next one)",
+    "空き部屋待ち": "Waiting for a free room",
+    "試合中の部屋": "Rooms in play",
+    "試合中": "In play",
+    " は試合中です。ほかのステージを選んでください": " is in play. Choose another stage",
+    "空いているステージがありません": "No stage is free",
+    "人 / 爆弾 x": " / bombs x",
+    "爆弾持ちは ": "Bomb holders: ",
+    "人!": "!",
+    "脱落 - 観戦中": "You are out - spectating",
     "モード": "Mode",
     "練習部屋": "Practice Room",
     "次の試合": "Next match",
@@ -826,7 +853,6 @@ const LANGS = {
     "   最高 ": "   Best streak ",
     "連勝   Kit ": "   Kits ",
     "   称号 ": "   Titles ",
-    "すでに試合中です": "A match is already running",
     "先に !buildmap でマップを作ってください": "Build the map first with !buildmap",
     "参加できるプレイヤーがいません": "No players can join",
     "試合中ではありません": "No match is running",
@@ -950,6 +976,8 @@ function txt(str, color, size, bold) {
 }
 const say = (s, str, color) => call("sendMessage", s.id, [txt(str, color)])
 const sayAll = (str, color) => { for (const s of all()) say(s, str, color) }
+// ほかの部屋で試合中の人には出さない
+const sayHere = (str, color) => { for (const s of all()) if (!s.inMatch || s.room === M) say(s, str, color) }
 // 人形 (dummy) には画面も音も無いので何もしない
 const big = (s, str, color, size, life) => s.dummy || call("sendFlyingMiddleMessage", s.id, [txt(str, color, size || 40, true)], 100, life || 1300)
 const small = (s, str, color) => s.dummy || call("sendFlyingMiddleMessage", s.id, [txt(str, color || COL.white, 24, true)], 60, 900)
@@ -1023,7 +1051,7 @@ function bodyFree(p) {
   return true
 }
 // s がいる場所 (ステージか練習部屋) の内側か
-const zoneOf = (s) => (s.practice ? ROOM : stage)
+const zoneOf = (s) => (s.practice ? ROOM : s.room ? s.room.stage : stage)
 function inArena(p, m, zone) {
   zone = zone || stage
   const a = at(zone.at, 0, 0, 0)
@@ -1129,7 +1157,7 @@ function newPlayer(id) {
     coins: 0, wins: 0, tags: 0, kits: FREE_KITS.slice(), kit: "spider",
     lang: LANGS[CFG.lang] ? CFG.lang : "ja", langSet: false,
     title: "rookie", titles: ["rookie"], st: newStats(), saved: {}, canSave: false, prev: null,
-    afk: false, joinAt: 0, inMatch: false, role: "lobby", pos: call("getPosition", id) || [0, 0, 0],
+    afk: false, joinAt: 0, inMatch: false, room: null, role: "lobby", pos: call("getPosition", id) || [0, 0, 0],
     opts: {}, look: {}, move: {}, hold: null, hudText: "", hudDirty: true, board: "", flash: "", flashUntil: 0,
     lastAlt: 0, cdMsgAt: 0, creative: false, bouncedAt: 0, flingId: 0,
     ready: false, arrow: false, shopAt: 0, ...freshMatchState("spider"),
@@ -1141,7 +1169,7 @@ const freshAir = () => ({ airTicks: 0, airUsed: 0, airMoves: 0, offGround: false
 function freshMatchState(kit) {
   return {
     session: ++sessionSeq, practice: false, mKit: kit, cd: { main: 0, sub: 0 }, cooling: { main: false, sub: false },
-    boostUntil: 0, boostMul: 1, slowUntil: 0, slowMul: 1, invisUntil: 0, glideUntil: 0, wrap: null, trail: null, buffer: "", hookUntil: 0, hadBomb: false,
+    boostUntil: 0, boostMul: 1, slowUntil: 0, slowMul: 1, invisUntil: 0, glideUntil: 0, wrap: null, trail: null, buffer: "", hookUntil: 0, hadBomb: false, lockUntil: 0,
     noTouchUntil: 0, safeUntil: 0, frozenAt: 0, anchor: null,
     mTags: 0, points: 0, crownSec: 0, survive: 0, firstOni: false, paid: {},
     hist: [], kickAt: 0, dive: 0, floatId: 0, surgeUntil: 0, ...freshAir(),
@@ -1272,10 +1300,14 @@ function applyLook(s) {
     subtitle: [txt("【" + titleOf(s.title).name + "】 ", titleOf(s.title).color), txt(kitNow(s).name, kitNow(s).color)],
   })
   ent(s, "overlayColour", hidden ? null : ice ? "#7fdfff" : r.tint || null)
-  ent(s, "canSee", s.role !== "spec")
+  // 見えない間に外した飾りは相手の画面に残ることがあるので、外してから隠し、見えるようにした後にもう一度送る
+  const seen = s.role !== "spec"
+  if (seen && s.look.canSee === "false") s.look.HeadMesh = s.look.TorsoNode = "?"
+  if (seen) ent(s, "canSee", true)
   attach(s, "HeadMesh", hidden ? null : r.hat, [0, 0.95, 0])
   const wrap = s.slowUntil > now() ? s.wrap : null   // クモの巣・時間停止を受けている間の見た目
   attach(s, "TorsoNode", s.role === "frozen" ? ["Ice", [1.15, 2.1, 1.15]] : wrap && [wrap, [1.15, 2, 1.15]], [0, 0, 0])
+  if (!seen) ent(s, "canSee", false)
   opt(s, "cameraTint", s.role === "frozen" ? [0.55, 0.85, 1, 0.25] : wrap === "Cobweb" ? [1, 1, 1, 0.2] : wrap === "Snow" || wrap === "Ice" ? [0.6, 0.85, 1, 0.25] : wrap ? [1, 0.8, 0.3, 0.25] : null)
 }
 function setRole(s, role) {
@@ -1295,14 +1327,15 @@ function updateBoard(s) {
   call("setTargetedPlayerSettingForEveryone", s.id, "colorInLobbyLeaderboard", ROLES[roleKey(s)].color, true)
 }
 
-function updateHud(s) {
+function updateHud(s) { inRoom(s.room, () => drawHud(s)) }
+function drawHud(s) {
   s.hudDirty = false
   const t = now()
   const rows = []
   const row = (k, v, c) => rows.push(txt(k + "  ", COL.gray), txt(v + "\n", c))
   let top = null
   if (s.practice) {
-    const wait = s.afk ? "参加しない" : M ? "試合中 (次の試合から参加)" : lobbyStatus()
+    const wait = s.afk ? "参加しない" : lobbyStatus()
     const soon = lobbyEndsAt && !s.afk
     row("モード", "練習部屋", COL.green)
     row("次の試合", wait, soon ? COL.green : COL.gray)
@@ -1317,8 +1350,8 @@ function updateHud(s) {
     row("残り時間", left, hot ? COL.red : COL.white)
     const n = (r) => withRole(r).length
     if (M.mode === "infection") row("人数", "逃走者 " + n("runner") + " / 鬼 " + n("oni"), COL.white)
-    if (M.mode === "freeze_tag") row("人数", "逃走者 " + n("runner") + " / 氷漬け " + n("frozen"), COL.white)
-    if (M.mode === "hot_potato") row("生存", players().length + "人", COL.white)
+    if (M.mode === "freeze_tag") row("人数", "逃走者 " + n("runner") + " / 氷漬け " + n("frozen") + " / 鬼 " + n("oni"), COL.white)
+    if (M.mode === "hot_potato") row("生存", players().length + "人 / 爆弾 x" + n("bomb"), COL.white)
     if (M.mode === "crown_tag") {
       if (s.inMatch) row("ポイント", s.points + "pt", COL.gold)
       const best = players().sort((a, b) => b.points - a.points)[0]
@@ -1331,6 +1364,7 @@ function updateHud(s) {
   } else {
     row("モード", "ロビー", COL.white)
     row("残り時間", lobbyStatus(), lobbyEndsAt ? COL.green : COL.gray)
+    if (rooms.length) row("試合中の部屋", rooms.length + " / " + STAGE_KEYS.length, COL.white)
     row("モード投票", leading("mode"), COL.white)
     row("ステージ投票", leading("stage"), COL.white)
     row("称号", titleOf(s.title).name, titleOf(s.title).color)
@@ -1348,12 +1382,13 @@ function updateHud(s) {
     opt(s, "RightInfoText", text)
     opt(s, "middleTextTop", top || "")
   }
-  opt(s, "middleTextUpper", s.role === "frozen" && M && M.phase === "play" ? [txt("氷漬け - 味方のタッチで復活", COL.ice, 24, true)] : "")
+  opt(s, "middleTextUpper", s.role === "frozen" && M && M.phase === "play" ? [txt("氷漬け - 味方のタッチで復活", COL.ice, 24, true)] : s.role === "spec" && M && M.phase === "play" ? [txt("脱落 - 観戦中", COL.gray, 24, true)] : "")
   updateBoard(s)
 }
 function lobbyStatus() {
   if (build) return "マップ建築中 " + buildPercent() + "%"
   if (!mapReady) return "マップ準備中"
+  if (!freeStages().length) return "空き部屋待ち"
   if (lobbyEndsAt) return Math.max(0, Math.ceil((lobbyEndsAt - now()) / 1000)) + "秒"
   return "あと" + Math.max(1, CFG.minPlayers - waiting().length) + "人で開始"
 }
@@ -1402,16 +1437,21 @@ function refreshPracticeShop(s) {
 
 // 投票は「モード」と「ステージ」の 2 種類。ショップかコマンドで行う
 const BALLOTS = { mode: { label: "モード", list: MODES }, stage: { label: "ステージ", list: STAGES } }
-const voteCount = (kind, key) => Object.keys(votes[kind]).filter((id) => P[id] && votes[kind][id] === key).length
+// list を渡すと、その人たちの票だけ数える
+const voteCount = (kind, key, list) => Object.keys(votes[kind]).filter((id) => P[id] && votes[kind][id] === key && (!list || list.indexOf(P[id]) >= 0)).length
+// 試合に使っていないステージ
+const freeStages = () => STAGE_KEYS.filter((k) => !rooms.some((m) => m.stage === STAGES[k]))
+const isBusy = (kind, key) => kind === "stage" && !!STAGES[key] && freeStages().indexOf(key) < 0
 function refreshVoteShop(s) {
   for (const kind in BALLOTS) {
     const keys = Object.keys(BALLOTS[kind].list)
     keys.forEach((key, i) => {
       const m = BALLOTS[kind].list[key]
       const mine = votes[kind][s.id] === key
+      const busy = isBusy(kind, key)
       call("createShopItemForPlayer", s.id, kind, key, {
-        image: m.icon, canBuy: !mine, isSelected: mine, sortPriority: keys.length - i,
-        customTitle: m.name + "  " + voteCount(kind, key) + "票", buyButtonText: mine ? "投票済み" : "投票する", description: m.text,
+        image: m.icon, canBuy: !mine && !busy, isSelected: mine, sortPriority: keys.length - i,
+        customTitle: m.name + "  " + (busy ? "試合中" : voteCount(kind, key) + "票"), buyButtonText: busy ? "試合中" : mine ? "投票済み" : "投票する", description: m.text,
       })
     })
   }
@@ -1422,17 +1462,18 @@ function votesChanged() {
 function vote(s, kind, key) {
   const m = BALLOTS[kind].list[key]
   if (!m || votes[kind][s.id] === key) return
+  if (isBusy(kind, key)) return say(s, m.name + " は試合中です。ほかのステージを選んでください", COL.red)
   votes[kind][s.id] = key
   votesChanged()
   sound(s, "harp_pling", 0.7, 1.2)
   small(s, m.name + " に投票!", m.color)
-  sayAll(s.name + " が" + BALLOTS[kind].label + "「" + m.name + "」に投票 (" + voteCount(kind, key) + "票)", COL.gray)
+  sayHere(s.name + " が" + BALLOTS[kind].label + "「" + m.name + "」に投票 (" + voteCount(kind, key) + "票)", COL.gray)
 }
 // 最多得票のキー (同数なら複数)。0 票なら空
-function topKeys(kind) {
-  const keys = Object.keys(BALLOTS[kind].list)
-  const n = keys.map((k) => voteCount(kind, k))
-  const max = Math.max(...n)
+function topKeys(kind, list) {
+  const keys = kind === "stage" ? freeStages() : MODE_KEYS
+  const n = keys.map((k) => voteCount(kind, k, list))
+  const max = Math.max(0, ...n)
   return max ? keys.filter((k, i) => n[i] === max) : []
 }
 function leading(kind) {
@@ -1440,17 +1481,19 @@ function leading(kind) {
   if (!top.length) return kind === "stage" ? "なし (おまかせ)" : "なし (ランダム)"
   return top.map((k) => BALLOTS[kind].list[k].name).slice(0, 2).join(" / ") + "  " + voteCount(kind, top[0]) + "票"
 }
-function decideMode() {
-  const top = topKeys("mode")
+function decideMode(list) {
+  const top = topKeys("mode", list)
   return pick(top.length ? top : MODE_KEYS)
 }
-// 投票が無ければ、人数に合う広さのステージから選ぶ
-function decideStage() {
-  const top = topKeys("stage")
+// 空いているステージから選ぶ。投票が無ければ、人数にいちばん合う広さにする
+function decideStage(list) {
+  const top = topKeys("stage", list)
   if (top.length) return pick(top)
-  const n = waiting().length
-  const fit = STAGE_KEYS.filter((k) => n >= STAGES[k].players[0] && n <= STAGES[k].players[1])
-  return pick(fit.length ? fit : STAGE_KEYS)
+  const n = (list || waiting()).length
+  const off = (k) => Math.max(0, STAGES[k].players[0] - n, n - STAGES[k].players[1])
+  const free = freeStages()
+  const best = Math.min(...free.map(off))
+  return pick(free.filter((k) => off(k) === best))
 }
 function chooseKit(s, key) {
   const k = KITS[key]
@@ -1538,7 +1581,7 @@ function keepHold(s) {
   const h = s.hold
   if (h.untilLoaded && now() - h.since > 500) {
     const f = [fl(h.pos[0]), fl(h.pos[1]) - 1, fl(h.pos[2])]
-    if (call("isBlockInLoadedChunk", ...f)) return call("getBlock", ...f) === "Air" ? mapLost() : release(s)
+    if (call("isBlockInLoadedChunk", ...f)) return call("getBlock", ...f) !== "Air" ? release(s) : rooms.length ? undefined : mapLost()   // 試合中なら、読み込みの遅れとみなして待つ
   }
   if (dist3(s.pos, h.pos) > 0.4) {
     call("setPosition", s.id, h.pos[0], h.pos[1], h.pos[2])
@@ -1862,7 +1905,7 @@ function checkCooldowns(s) {
 function allied(a, b) {
   if (a === b) return true
   if (a.practice) return !b.dummy
-  if (M.mode !== "infection" && M.mode !== "freeze_tag") return false
+  if (!a.room || (a.room.mode !== "infection" && a.room.mode !== "freeze_tag")) return false
   return (a.role === "oni") === (b.role === "oni")
 }
 const around = (s, r, test) => targets(s).filter((o) => o !== s && o.role !== "frozen" && dist3(o.pos, s.pos) <= r && test(o))
@@ -2327,7 +2370,7 @@ function tickTraps(show) {
   for (const g of traps) {
     if (show === true || tickN % 10 === 0) {
       // 目印は本人と味方の画面だけに出す。途中で敵になった人からは消す
-      for (const o of g.practice ? [g.owner] : players()) {
+      for (const o of g.practice ? [g.owner] : players(g.owner.room)) {
         const i = g.seen.indexOf(o)
         if (allied(g.owner, o)) {
           call("setDirectionArrow", o.id, g.id, [g.pos[0], g.pos[1] + 0.3, g.pos[2]], "罠", true, { color: COL.ice })
@@ -2335,7 +2378,7 @@ function tickTraps(show) {
         } else if (i >= 0) { g.seen.splice(i, 1); call("clearDirectionArrow", o.id, g.id) }
       }
     }
-    if (g.readyAt > now() || (!g.practice && M.phase !== "play")) continue
+    if (g.readyAt > now() || (!g.practice && g.owner.room.phase !== "play")) continue
     const list = trapFoes(g, 2.5)
     if (list.length) springTrap(g, list)
   }
@@ -2539,7 +2582,7 @@ const isAir = (x, y, z) => call("getBlock", x, y, z) === "Air"
 function placeTemp(cells, block, ms, extra) {
   const put = cells.filter((c) => isAir(c[0], c[1], c[2]))
   for (const c of put) call("setBlock", c[0], c[1], c[2], block)
-  temps.push({ cells: put, block, until: now() + ms, ...extra })
+  temps.push({ room: M, cells: put, block, until: now() + ms, ...extra })
 }
 function removeTemp(t) {
   for (const c of t.cells) if (call("getBlock", c[0], c[1], c[2]) === t.block) call("setBlock", c[0], c[1], c[2], "Air")
@@ -2593,11 +2636,11 @@ function tickTemps() {
   const t = now()
   for (const g of temps) {
     if (g.until <= t) { removeTemp(g); g.done = true; continue }
-    if (g.kind === "wall" || (!g.practice && (!M || M.phase !== "play"))) continue
+    if (g.kind === "wall" || (!g.practice && (!g.room || g.room.phase !== "play"))) continue
     // 置いてある間、光を出し続けて場所を知らせる
     if (tickN % 5 === 0) burst([g.x, g.y + 0.1, g.z], g.kind === "pad" ? "arrow" : "z-particle", 8, g.kind === "pad" ? [90, 255, 150] : [255, 225, 90], { r: g.kind === "pad" ? 0.4 : 1.4, power: 3, size: 0.35, life: 0.8, dir1: [0, 0.8, 0], dir2: [0, 1.3, 0] })
     const owner = g.kind === "gate" ? P[g.owner] : null
-    for (const s of g.practice ? trainees() : players()) {
+    for (const s of g.practice ? trainees() : players(g.room)) {
       const h = s.pos[1] - g.y
       if (g.kind === "pad" && Math.abs(s.pos[0] - g.x) < 0.8 && Math.abs(s.pos[2] - g.z) < 0.8 && h > -0.15 && h < 0.3) bounce(s)
       if (owner && Math.abs(s.pos[0] - g.x) < 1.7 && Math.abs(s.pos[2] - g.z) < 1.7 && h > -0.2 && h < 1.2 && allied(owner, s)) {
@@ -2608,10 +2651,10 @@ function tickTemps() {
   }
   if (temps.some((g) => g.done)) temps = temps.filter((g) => !g.done)
 }
-// 試合で置いた物を片付ける (練習部屋の物は時間で消える)
+// この部屋の試合で置いた物を片付ける (練習部屋の物は時間で消える)
 function clearTemps() {
-  for (const g of temps) if (!g.practice) removeTemp(g)
-  temps = temps.filter((g) => g.practice)
+  for (const g of temps) if (g.room === M) removeTemp(g)
+  temps = temps.filter((g) => g.room !== M)
 }
 
 // ----------------------------------------------------------------------------
@@ -2624,10 +2667,13 @@ const lp = (lx, ly, lz) => at(CFG.lobby, lx, ly, lz)          // ロビーの中
 
 const LOBBY_SPAWN = [11, 0, 16.5]
 
+// n 人に対して per 人に 1 つの割合 (四捨五入、最低 1、全員にはしない)
+const oneIn = (n, per) => clamp(Math.round(n / (per || 4)), 1, Math.max(1, n - 1))
+const bombCount = (n) => oneIn(n, CFG.bombPer)
 function startOni(list) {
   for (const s of list) setRole(s, "runner")
   if (M.solo) return
-  const n = list.length >= CFG.twoOniFrom ? 2 : 1
+  const n = oneIn(list.length, CFG.oniPer[M.mode])
   for (const s of shuffle(list).slice(0, n)) { s.firstOni = true; setRole(s, "oni") }
 }
 function newOni(from) {
@@ -2646,31 +2692,35 @@ function giveBomb(s) {
   s.hadBomb = true
   s.invisUntil = 0
 }
-function nextBomb(list) {
-  const s = pick(list)
-  giveBomb(s)
+// 残りの人数に合わせた数の爆弾を配り直して、次の回を始める
+function nextBombs(list) {
+  const got = shuffle(list).slice(0, bombCount(list.length))
   M.roundEndsAt = now() + CFG.bombSec * 1000
-  M.passLockUntil = now() + CFG.passLockMs
-  big(s, "あなたが爆弾持ち!", COL.orange, 48)
-  tellOthers([s], s.name + " が爆弾持ち!", COL.orange)
+  for (const s of got) {
+    giveBomb(s)
+    s.lockUntil = now() + CFG.passLockMs
+    big(s, "あなたが爆弾持ち!", COL.orange, 48)
+  }
+  tellOthers(got, got.length > 1 ? "爆弾持ちは " + got.length + "人!" : got[0].name + " が爆弾持ち!", COL.orange)
 }
 function explode() {
-  const s = withRole("bomb")[0]
-  if (s) {
+  const out = withRole("bomb")
+  for (const s of out) { s.role = "spec"; s.hudDirty = true }   // 先に全員を脱落させる。この後の演出が失敗しても、生き残ることはない
+  for (const s of out) guard("explode", () => {
     const p = s.pos
+    setRole(s, "spec")
     preset("redFirecrackerLarge", p, 1)
     preset("orangeFirecrackerLarge", p, 1.5)
     preset("stomp", p, 2)
     soundAt(p, "cannonFire", 1, 0.8, 60)
     for (const o of players()) if (dist3(o.pos, p) < 10) shake(o, 0.6, 400)
-    setRole(s, "spec")
     spectate(s)
     big(s, "爆発! 脱落...", COL.red, 48, 1800)
-    tellOthers([s], s.name + " が爆発した!", COL.red)
-  }
+  })
+  if (out.length) tellOthers(out, out.map((s) => s.name.slice(0, 16)).slice(0, 4).join("、") + " が爆発した!", COL.red)
   const rest = players()
   if (rest.length <= 1) return endMatch(rest, (rest[0] ? rest[0].name : "") + " の勝利!", COL.orange)
-  nextBomb(rest)
+  nextBombs(rest)
 }
 function spectate(s) {
   s.boostUntil = s.slowUntil = s.invisUntil = 0
@@ -2684,22 +2734,39 @@ function spectate(s) {
   say(s, "観戦モード: ジャンプ 2 回で飛べます", COL.gray)
 }
 
-function startMatch(key, stageKey) {
-  const list = waiting()
-  if (!mapReady || build || M || !list.length) return false
-  stage = STAGES[stageKey || decideStage()]
-  const mode = MODES[key]
-  const t = now()
-  M = {
-    id: ++matchSeq, mode: key, phase: "intro", ids: list.map((s) => s.id), solo: list.length < 2,
-    playAt: t + CFG.introSec * 1000, endsAt: 0, roundEndsAt: 0, passLockUntil: 0, warned: false, count: list.length,
+// 待っている人の部屋を作って始める。多すぎるときは空いているステージに分け、同じモードに投票した人をまとめる
+function startRooms() {
+  const list = shuffle(waiting()).sort((a, b) => MODE_KEYS.indexOf(votes.mode[a.id]) - MODE_KEYS.indexOf(votes.mode[b.id]))
+  const n = Math.min(freeStages().length, Math.ceil(list.length / CFG.roomMax))
+  for (let i = 0; i < n; i++) {
+    const part = list.slice(fl((i * list.length) / n), fl(((i + 1) * list.length) / n))
+    guard("start", () => startMatch(decideMode(part), decideStage(part), part))
+  }
+  clearVotes()
+}
+function clearVotes() {
+  votes = { mode: {}, stage: {} }
+  votesChanged()
+}
+// list の人で、空いているステージ stageKey の試合を始める
+function startMatch(key, stageKey, list) {
+  if (!mapReady || build || !list.length || freeStages().indexOf(stageKey) < 0) return false
+  const m = {
+    stage: STAGES[stageKey], mode: key, phase: "intro", ids: list.map((s) => s.id), solo: list.length < 2,
+    playAt: now() + CFG.introSec * 1000, endsAt: 0, roundEndsAt: 0, passLockUntil: 0, warned: false, count: list.length,
   }
   lobbyEndsAt = 0
-  votes = { mode: {}, stage: {} }
+  rooms.push(m)
+  inRoom(m, () => openMatch(list))
+  return true
+}
+function openMatch(list) {
+  const mode = MODES[M.mode]
   for (const s of list) {
     quitPractice(s)
     Object.assign(s, freshMatchState(s.kit))
     s.inMatch = true
+    s.room = M
     s.creative = call("getClientOption", s.id, "creative") === true
   }
   mode.start(list)
@@ -2716,14 +2783,12 @@ function startMatch(key, stageKey) {
     laterFor(s, 500, () => big(s, "あなたは " + r.label, r.color, 40, 1500))
   }
   if (M.solo) say(list[0], "1人なので練習モードです (コインと勝敗なし)", COL.gray)
-  votesChanged()
   for (let i = 3; i >= 1; i--) {
     later((CFG.introSec - i) * 1000, () => {
       if (M.phase !== "intro") return
       for (const s of joined()) { big(s, String(i), COL.white, 64, 800); sound(s, "game_start_countdown_0" + (4 - i), 0.5, 1) }
     }, true)
   }
-  return true
 }
 // Kit の能力アイテム・ボタン・体の設定を渡す
 function armKit(s, key) {
@@ -2813,8 +2878,8 @@ function endMatch(winners, title, color) {
     laterFor(s, 1200, () => showCoins(s, coins))
   }
   if (solo) return
-  sayAll(MODES[M.mode].name + "  " + title, color)
-  if (winners.length) sayAll("勝者: " + winners.map((s) => "【" + titleOf(s.title).name + "】" + s.name).join(", ").slice(0, 300), COL.gold)
+  sayHere(MODES[M.mode].name + "  " + title, color)
+  if (winners.length) sayHere("勝者: " + winners.map((s) => "【" + titleOf(s.title).name + "】" + s.name).join(", ").slice(0, 300), COL.gold)
 }
 // 称号用の記録をつける
 function recordMatch(s, won, coins, escaped) {
@@ -2837,13 +2902,16 @@ function recordMatch(s, won, coins, escaped) {
 function closeMatch() {
   const list = joined()
   clearTemps()
+  rooms = rooms.filter((m) => m !== M)
   M = null
-  lobbyEndsAt = 0
+  if (lobbyEndsAt) lobbyEndsAt = Math.max(lobbyEndsAt, now() + 8000)   // ほかの人が数えている途中なら、戻った人も準備できるように
   for (const s of list) {
     s.inMatch = false
+    s.room = null
     if (s.creative) call("setClientOption", s.id, "creative", true)
     enterLobby(s)
   }
+  votesChanged()
 }
 function leaveMatch(s) {
   if (!M || M.ids.indexOf(s.id) < 0) return
@@ -2856,7 +2924,7 @@ function leaveMatch(s) {
 }
 
 function tryTouch(a, b, via) {
-  if (!a || !b || a === b || !inPlay(a) || !inPlay(b)) return
+  if (!a || !b || a === b || !inPlay(a) || !inPlay(b) || a.room !== b.room) return
   const t = now()
   if (a.role === "frozen" || iced(a) || t < a.noTouchUntil || t < b.safeUntil) return
   MODES[M.mode].touch(a, b, via)
@@ -2871,7 +2939,9 @@ function closeEnough(a, b) {
   const n = v[0] * v[0] + v[2] * v[2]
   const k = n > 0.0001 && n < 16 ? clamp(-(q[0] * v[0] + q[2] * v[2]) / n, 0, 1) : 1
   const x = q[0] + v[0] * k, y = q[1] + v[1] * k, z = q[2] + v[2] * k
-  return x * x + z * z <= CFG.touchDist * CFG.touchDist && Math.abs(y) <= CFG.touchHeight
+  const more = FAST_ROLES[a.role] ? CFG.oniTouch : 0   // a がタッチする側
+  const r = CFG.touchDist + more
+  return x * x + z * z <= r * r && Math.abs(y) <= CFG.touchHeight + more
 }
 function touchNear() {
   const list = players()
@@ -2935,20 +3005,20 @@ function matchTick() {
   const t = now()
   if (M.phase === "intro" && t >= M.playAt) beginPlay()
   if (M.phase === "play") {
-    touchNear()
-    if (!M || M.phase !== "play") return
-    for (const s of players()) {
-      tickKit(s)
-      if (!M || M.phase !== "play") return
-    }
-    if (tickN % 2 === 0) tickDodge()
-    if (tickN % 4 === 0) updateArrows()
+    // 時間切れと爆発をいちばん先に調べる。ほかの処理が失敗しても、試合は必ず進む
     const mode = MODES[M.mode]
     if (mode.everyTick && !M.solo) mode.everyTick()
     else if (t >= M.endsAt) {
       if (M.solo) endMatch([], "", COL.white)
       else mode.timeUp()
     }
+    if (M.phase !== "play") return
+    guard("touch", touchNear)
+    if (M.phase !== "play") return
+    for (const s of players()) guard("kit", () => tickKit(s))
+    if (M.phase !== "play") return
+    if (tickN % 2 === 0) tickDodge()
+    if (tickN % 4 === 0) updateArrows()
   } else if (M.phase === "result" && t >= M.resultUntil) closeMatch()
 }
 
@@ -3022,14 +3092,14 @@ function enterLobby(s) {
 function lobbySecond() {
   if (build || !mapReady) { lobbyEndsAt = 0; return }
   const n = waiting().length
-  if (n < CFG.minPlayers) { lobbyEndsAt = 0; return }
+  if (n < CFG.minPlayers || !freeStages().length) { lobbyEndsAt = 0; return }
   if (!lobbyEndsAt) {
     lobbyEndsAt = now() + CFG.lobbySec * 1000
     for (const s of waiting()) sound(s, "drumSwish1", 0.4, 1)
     return
   }
   const left = Math.ceil((lobbyEndsAt - now()) / 1000)
-  if (left <= 0) startMatch(decideMode())
+  if (left <= 0) startRooms()
   else if (left <= 5) for (const s of waiting()) sound(s, "uiClick", 0.3, 1)
 }
 function keepInLobby(s) {
@@ -3451,7 +3521,7 @@ function oldRegions() {
 const covers = (r, x, y, z) => x >= r.base[0] - 1 && x < r.base[0] - 1 + r.s && z >= r.base[2] - 1 && z < r.base[2] - 1 + r.s && y >= r.base[1] - 1 && y < r.base[1] - 1 + r.h
 function startBuild(s) {
   if (build) return say(s, "すでに建築中です (" + buildPercent() + "%)", COL.gray)
-  if (M) return say(s, "試合中は建築できません。!stop で終了してください", COL.red)
+  if (rooms.length) return say(s, "試合中は建築できません。!stop で終了してください", COL.red)
   build = {
     by: s.id, phase: "plan", at: 0, placed: 0, skipped: 0, done: 0, total: 0, jobs: [], waitSince: 0,
     regions: [region(lp(0, 0, 0), LOBBY, LOBBY_H, lobbyPlan()), ...STAGE_KEYS.map((k) => region(at(STAGES[k].at, 0, 0, 0), STAGES[k].size, STAGES[k].height, grow(STAGES[k].plan(), STAGES[k].base, STAGES[k].size))),
@@ -3584,7 +3654,7 @@ function checkMap() {
     const a = lp(LOBBY_SPAWN[0], -1, LOBBY_SPAWN[2])
     if (call("isBlockInLoadedChunk", fl(a[0]), a[1], fl(a[2])) && call("getBlock", fl(a[0]), a[1], fl(a[2])) === SPAWN_BLOCK) mapReady = true
   }
-  if (mapReady && before !== null) for (const s of all()) enterLobby(s)
+  if (mapReady && before !== null) for (const s of all()) if (!s.inMatch) enterLobby(s)
 }
 
 // 建築済みの印があるのに床が無い (ワールドを作り直した等)。全員を元の場所へ戻す
@@ -3671,12 +3741,12 @@ function addPlayer(id) {
 function removePlayer(id) {
   const s = P[id]
   if (!s) return
-  if (s.inMatch && M && !M.solo && M.phase !== "result") s.st.streak = 0   // 途中退出で連勝を守れないようにする
+  if (s.room && !s.room.solo && s.room.phase !== "result") s.st.streak = 0   // 途中退出で連勝を守れないようにする
   savePlayer(s)
   delete P[id]
   delete shared[id]
   if (votes.mode[id] || votes.stage[id]) { delete votes.mode[id]; delete votes.stage[id]; votesChanged() }
-  leaveMatch(s)
+  inRoom(s.room, () => leaveMatch(s))
 }
 
 function everySecond() {
@@ -3685,8 +3755,8 @@ function everySecond() {
   for (const id in P) if (ids.indexOf(id) < 0) guard("remove", () => removePlayer(id))
   checkMap()
   guard("npc", ensureNpc)
-  if (M) guard("matchSecond", matchSecond)
-  else guard("lobbySecond", lobbySecond)
+  for (const m of rooms.slice()) guard("matchSecond", () => inRoom(m, matchSecond))
+  guard("lobbySecond", lobbySecond)
   for (const s of all()) {
     if (!s.inMatch) guard("keep", () => keepInLobby(s))
     guard("hud", () => updateHud(s))
@@ -3710,7 +3780,7 @@ tick = () => {
     if (build) guard("build", build.phase === "plan" ? planStep : placeStep)
     if (temps.length) guard("temps", tickTemps)
     if (traps.length) guard("traps", tickTraps)
-    if (M) guard("match", matchTick)
+    for (const m of rooms.slice()) guard("match", () => inRoom(m, matchTick))
     guard("practice", tickPractice)
     if (now() >= nextSecAt) { nextSecAt = now() + 1000; everySecond() } else {
       for (const s of all()) if (s.hudDirty || (s.flashUntil && s.flashUntil < now())) {
@@ -3729,14 +3799,14 @@ onPlayerLeave = (id) => { guard("leave", () => removePlayer(id)) }
 
 // 攻撃 = タッチ。ダメージとノックバックは常に無効
 onPlayerDamagingOtherPlayer = (attacker, victim) => {
-  guard("hit", () => tryTouch(P[attacker], P[victim], "hit"))
+  guardFor("hit", attacker, () => tryTouch(P[attacker], P[victim], "hit"))
   return "preventDamage"
 }
 onPlayerReceivingKnockback = () => 0
 
 // 落下で体力が尽きても死なせず、短い足止めだけにする
 onAttemptKillPlayer = (id) => {
-  guard("kill", () => {
+  guardFor("kill", id, () => {
     const s = P[id]
     if (!s) return
     call("setHealth", id, 100)
@@ -3761,28 +3831,28 @@ function rightClick(id, target) {
   if (k.run) k.run(s)
   else openShop(s, k.page)
 }
-onPlayerAltAction = (id, x, y, z, block, target) => { guard("alt", () => rightClick(id, target)) }
-onPlayerClick = (id, wasAlt, x, y, z, block, target) => { if (wasAlt) guard("click", () => rightClick(id, target)) }
+onPlayerAltAction = (id, x, y, z, block, target) => { guardFor("alt", id, () => rightClick(id, target)) }
+onPlayerClick = (id, wasAlt, x, y, z, block, target) => { if (wasAlt) guardFor("click", id, () => rightClick(id, target)) }
 onPlayerPressedButton = (id, button) => {
-  guard("button", () => { 
+  guardFor("button", id, () => {
     if (!playing(P[id])) return
     if (button === "main") moveButton(P[id])
     if (button === "sub") useItem(P[id], "sub")
   })
 }
 onPlayerJump = (id) => {
-  guard("jump", () => { if (P[id]) onJump(P[id]) })
+  guardFor("jump", id, () => { if (P[id]) onJump(P[id]) })
 }
 onBlockStandStart = (id, x, y, z, block) => {
   if (block !== "Block of Emerald") return
-  guard("stand", () => {
+  guardFor("stand", id, () => {
     const s = P[id]
     if (playing(s) && temps.some((g) => g.kind === "pad" && g.cells.some((c) => c[0] === x && c[1] === y && c[2] === z))) bounce(s)
   })
 }
 
 onPlayerBoughtShopItem = (id, category, item) => {
-  guard("shop", () => {
+  guardFor("shop", id, () => {
     const s = P[id]
     if (!s) return
     if (category === "kit") chooseKit(s, item)
@@ -3862,18 +3932,22 @@ const COMMANDS = {
 const ADMIN_COMMANDS = {
   buildmap(s) { startBuild(s) },
   start(s, a) {
-    if (M) return say(s, "すでに試合中です", COL.red)
     if (!mapReady || build) return say(s, "先に !buildmap でマップを作ってください", COL.red)
+    const list = waiting()
+    if (!list.length) return say(s, "参加できるプレイヤーがいません", COL.red)
+    if (!freeStages().length) return say(s, "空いているステージがありません", COL.red)
     const key = a[0] ? findMode(a[0]) : decideMode()
     if (!key) return say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + k).join("  "), COL.red)
     const where = a[1] ? findStage(a[1]) : decideStage()
     if (!where) return say(s, "ステージ: " + STAGE_KEYS.map((k, i) => (i + 1) + "=" + k).join("  "), COL.red)
-    if (!startMatch(key, where)) say(s, "参加できるプレイヤーがいません", COL.red)
+    if (isBusy("stage", where)) return say(s, STAGES[where].name + " は試合中です。ほかのステージを選んでください", COL.red)
+    startMatch(key, where, list)
+    clearVotes()
   },
   stop(s) {
-    if (!M) return say(s, "試合中ではありません", COL.red)
-    sayAll("管理者が試合を中止しました", COL.gray)
-    closeMatch()
+    // 試合に出ているならその部屋だけ、ロビーからなら全部の部屋を止める
+    if (!rooms.length) return say(s, "試合中ではありません", COL.red)
+    for (const m of M ? [M] : rooms.slice()) inRoom(m, () => { sayHere("管理者が試合を中止しました", COL.gray); closeMatch() })
   },
   coins(s, a) {
     const n = fl(Number(a[a.length - 1]))
@@ -3886,7 +3960,7 @@ const ADMIN_COMMANDS = {
     say(s, to.name + " のコイン: " + to.coins, COL.gold)
   },
   debug(s) {
-    say(s, "map=" + mapReady + " match=" + (M ? M.mode + "/" + M.phase : "-") + " players=" + all().length + " tasks=" + tasks.length + " temps=" + temps.length + " errors=" + errCount, COL.gray)
+    say(s, "map=" + mapReady + " rooms=" + (rooms.map((m) => m.mode + "/" + m.phase + "/" + m.ids.length).join(",") || "-") + " players=" + all().length + " tasks=" + tasks.length + " temps=" + temps.length + " errors=" + errCount, COL.gray)
     for (const e of errs.slice(-5)) say(s, e, COL.red)
   },
 }
@@ -3894,7 +3968,7 @@ onPlayerChat = (id, message) => {
   const s = P[id]
   const m = String(message).trim()
   if (!s || (m[0] !== "!" && m[0] !== "！")) return
-  guard("command", () => {
+  guardFor("command", id, () => {
     const a = m.slice(1).trim().split(/\s+/)
     const name = a.shift().toLowerCase()
     if (Object.prototype.hasOwnProperty.call(COMMANDS, name)) return COMMANDS[name](s, a)
