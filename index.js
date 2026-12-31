@@ -697,6 +697,16 @@ const LANGS = {
     "スキル短縮!": "Skill ready sooner!",
     "参加しない": "Sitting out",
     "空き部屋待ち": "Waiting for a free room",
+    "勝利数ランキング": "Most Wins",
+    "タッチ数ランキング": "Most Tags",
+    "勝利数1位": "Most wins",
+    "タッチ数1位": "Most tags",
+    "回タッチ": " tags",
+    "勝": " wins",
+    "あなた: ": "You: ",
+    "圏外": "not in the top 10",
+    "位": ".",
+    "ランキング": "Ranking",
     "ポータル設置": "Place Portal",
     "ポータルを置いていない": "You have no portal",
     "ポータルがつながった!": "Portals linked!",
@@ -901,7 +911,7 @@ const LANGS = {
     "PARKOUR TAG ARENA へようこそ。アイテムかNPCを右クリックすると、Kit・投票・称号・練習部屋を使えます。": "Welcome to PARKOUR TAG ARENA. Right-click an item or NPC to use kits, voting, titles and the practice room.",
     "マップが未建築です。!buildmap を実行してください。": "The map is not built yet. Run !buildmap.",
     "着地失敗!": "Bad landing!",
-    "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !afk  試合への参加の切り替え   !lang  言語": "!shop  kit shop   !vote <mode>  !stage <stage>  vote   !kit <kit>  equip   !title  titles   !practice [kit]  enter or leave practice   !lobby  back to lobby   !stats  your stats   !afk  join or sit out   !lang  language",
+    "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !rank  ランキング   !afk  試合への参加の切り替え   !lang  言語": "!shop  kit shop   !vote <mode>  !stage <stage>  vote   !kit <kit>  equip   !title  titles   !practice [kit]  enter or leave practice   !lobby  back to lobby   !stats  your stats   !rank  ranking   !afk  join or sit out   !lang  language",
     "モード: ": "Modes: ",
     "ステージ: 1": "Stages: 1",
     "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug": "Admin: !buildmap  !start [mode] [stage]  !stop  !coins [name] <amount>  !debug",
@@ -1021,6 +1031,7 @@ function refreshShops(s) {
   refreshKitShop(s)
   refreshVoteShop(s)
   refreshTitleShop(s)
+  refreshRankShop(s)
   refreshPracticeShop(s)
   refreshLangShop(s)
 }
@@ -1261,6 +1272,61 @@ function loadPlayer(s) {
   }
 }
 const saveData = (s) => ({ coins: s.coins, wins: s.wins, tags: s.tags, kits: s.kits.join(","), kit: s.kit, stats: JSON.stringify(s.st), title: s.title, lang: s.langSet ? s.lang : "" })
+// --- ランキング: 勝利数とタッチ数の上位 10 人。ワールドに保存するので、いない人も残る ---
+const RANK_SIZE = 10
+const RANKS = {
+  wins: { page: "rankWins", title: "勝利数ランキング", first: "勝利数1位", unit: "勝", color: COL.gold },
+  tags: { page: "rankTags", title: "タッチ数ランキング", first: "タッチ数1位", unit: "回タッチ", color: COL.orange },
+}
+const ranking = { wins: null, tags: null }   // [ID, 名前, 値] を多い順に並べた物。null = まだ読んでいない
+function loadRanking() {
+  for (const k in RANKS) {
+    if (ranking[k]) continue
+    const raw = api.getLobbyDbValue("pta_rank_" + k)   // 読めないときは例外で止まり、記録を空で上書きしない
+    const list = guard("rank", () => JSON.parse(raw || "[]"), [])
+    ranking[k] = (Array.isArray(list) ? list : []).filter((e) => Array.isArray(e) && e.length === 3 && e[2] > 0)
+  }
+}
+// 全員の今の記録をランキングに反映する。変わったときだけ保存する
+function updateRanking() {
+  loadRanking()
+  let any = false
+  for (const k in RANKS) {
+    const before = JSON.stringify(ranking[k])
+    let list = ranking[k]
+    for (const s of all()) {
+      if (!s.canSave || !s[k]) continue
+      if (!s.dbId) s.dbId = call("getPlayerDbId", s.id)
+      if (!s.dbId) continue
+      const row = [s.dbId, s.name.slice(0, 16), s[k]]
+      const i = list.findIndex((e) => e[0] === s.dbId)
+      if (i >= 0) list[i] = row
+      else if (list.length < RANK_SIZE || s[k] > Math.min(...list.map((e) => e[2]))) list.push(row)
+    }
+    list = ranking[k] = list.sort((a, b) => b[2] - a[2]).slice(0, RANK_SIZE)
+    const json = JSON.stringify(list)
+    if (json === before) continue
+    any = true
+    call("setLobbyDbValue", "pta_rank_" + k, json)
+  }
+  if (any) for (const s of all()) if (!s.inMatch) { refreshRankShop(s); s.hudDirty = true }
+}
+function refreshRankShop(s) {
+  for (const k in RANKS) {
+    const m = RANKS[k]
+    const list = ranking[k] || []
+    const mine = s.dbId ? list.findIndex((e) => e[0] === s.dbId) : -1
+    const show = (key, image, title, value, on, order) => call("createShopItemForPlayer", s.id, m.page, key, {
+      image, canBuy: false, isSelected: on, sortPriority: order, customTitle: title, buyButtonText: value, description: m.title,
+    })
+    show("me", "Book", "あなた: " + (mine >= 0 ? mine + 1 + "位" : "圏外"), s[k] + m.unit, false, 99)
+    for (let i = 0; i < RANK_SIZE; i++) {
+      const e = list[i]
+      show("r" + i, ["Gold Bar", "Iron Bar", "Copper Wire"][i] || "Coal", i + 1 + "位  " + (e ? e[1] : "-"), e ? e[2] + m.unit : "-", i === mine, RANK_SIZE - i)
+    }
+  }
+}
+
 function savePlayer(s) {
   if (!s.canSave) return
   const d = saveData(s)
@@ -1425,6 +1491,10 @@ function drawHud(s) {
     if (rooms.length) row("試合中の部屋", rooms.length + " / " + STAGE_KEYS.length, COL.white)
     row("モード投票", leading("mode"), COL.white)
     row("ステージ投票", leading("stage"), COL.white)
+    for (const k in RANKS) {
+      const e = (ranking[k] || [])[0]
+      if (e) row(RANKS[k].first, e[1] + " " + e[2], RANKS[k].color)
+    }
     row("称号", titleOf(s.title).name, titleOf(s.title).color)
     top = [txt(lobbyEndsAt ? "試合開始まで " : "", COL.white, 20, true), txt(lobbyStatus(), lobbyEndsAt ? COL.green : COL.gray, 20, true)]
   }
@@ -1579,7 +1649,7 @@ function chooseKit(s, key) {
 function openShop(s, category) {
   if (now() - s.shopAt < 300) return
   s.shopAt = now()
-  if (s.inMatch) refreshKitShop(s)
+  if (s.inMatch) { refreshKitShop(s); refreshRankShop(s) }
   call("openShop", s.id, false, category)
 }
 
@@ -3303,6 +3373,7 @@ const LOBBY_ITEMS = [
   { item: "Star Alloy", name: "称号", does: "開く", page: "title" },
   { item: "Iron Sword", name: "練習部屋", does: "入る", run: (s) => enterPractice(s) },
 ]
+const RANK_SLOT = 6   // ロビーの 7 番
 const LANG_SLOT = 8   // ロビーの 9 番
 // 試合に参加するかどうかの切り替え。ロビーは 6 番、練習部屋は 5 番に置く
 function giveJoinItem(s) {
@@ -3325,6 +3396,7 @@ const isBuilder = (s) => !s.inMatch && !s.practice && isAdmin(s) && call("getCli
 function lobbyItems(s) {
   LOBBY_ITEMS.forEach((k, i) => call("setItemSlot", s.id, i, k.item, null, { customDisplayName: k.name, customDescription: "右クリックで" + k.does }))
   giveJoinItem(s)
+  call("setItemSlot", s.id, RANK_SLOT, "Gold Bar", null, { customDisplayName: "ランキング", customDescription: "右クリックで開く" })
   call("setItemSlot", s.id, LANG_SLOT, "Book", null, { customDisplayName: "言語 / Language", customDescription: "右クリックで言語を選ぶ" })
 }
 function enterLobby(s) {
@@ -3983,7 +4055,8 @@ function labels(s) {
   call("configureShopCategoryForPlayer", id, "stage", { customTitle: "ステージ投票", sortPriority: 2 })
   call("configureShopCategoryForPlayer", id, "title", { customTitle: "称号", sortPriority: 1 })
   call("configureShopCategoryForPlayer", id, "practice", { customTitle: "練習部屋", sortPriority: 0 })
-  call("configureShopCategoryForPlayer", id, "language", { customTitle: "言語 / Language", sortPriority: -1 })
+  for (const k in RANKS) call("configureShopCategoryForPlayer", id, RANKS[k].page, { customTitle: RANKS[k].title, sortPriority: k === "wins" ? -1 : -2 })
+  call("configureShopCategoryForPlayer", id, "language", { customTitle: "言語 / Language", sortPriority: -3 })
 }
 function addPlayer(id) {
   if (P[id]) return
@@ -4023,6 +4096,7 @@ function everySecond() {
   for (const id of ids) guard("add", () => addPlayer(id))
   for (const id in P) if (ids.indexOf(id) < 0) guard("remove", () => removePlayer(id))
   checkMap()
+  guard("rank", updateRanking)
   guard("npc", ensureNpc)
   for (const m of rooms.slice()) guard("matchSecond", () => inRoom(m, matchSecond))
   guard("lobbySecond", lobbySecond)
@@ -4102,6 +4176,7 @@ function rightClick(id, target) {
   if (s.inMatch || s.practice) return useItem(s, slot === 0 && byItem(KITS[s.mKit]) ? "main" : "sub")
   if (!mapReady) return
   const k = (target && NPCS.filter((n) => npcIds[n.key] === target)[0]) || LOBBY_ITEMS[slot]
+  if (!k && slot === RANK_SLOT) return openShop(s, "rankWins")
   if (!k && slot === LANG_SLOT) return openShop(s, "language")
   if (!k) return slot === LOBBY_ITEMS.length ? toggleJoin(s) : undefined
   if (k.run) k.run(s)
@@ -4164,7 +4239,7 @@ const findKit = (w) => KIT_KEYS.filter((k) => k === String(w).toLowerCase() || K
 
 const COMMANDS = {
   help(s) {
-    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !afk  試合への参加の切り替え   !lang  言語", COL.gray)
+    say(s, "!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !rank  ランキング   !afk  試合への参加の切り替え   !lang  言語", COL.gray)
     say(s, "モード: " + MODE_KEYS.map((k, i) => (i + 1) + "=" + MODES[k].name).join("  "), COL.gray)
     say(s, "ステージ: " + STAGE_KEYS.map((k, i) => (i + 1) + "=" + STAGES[k].name).join("  "), COL.gray)
     if (isAdmin(s)) say(s, "管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug", COL.gold)
@@ -4201,6 +4276,7 @@ const COMMANDS = {
     if (s.practice) return enterLobby(s)
     if (s.inMatch && !leaveSpec(s)) say(s, "試合中はロビーへ戻れません", COL.gray)
   },
+  rank(s, a) { openShop(s, a[0] === "tags" || a[0] === "タッチ" ? "rankTags" : "rankWins") },
   afk: toggleJoin,
   lang(s, a) {
     const w = String(a[0] || "").toLowerCase()

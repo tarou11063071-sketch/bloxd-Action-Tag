@@ -1702,6 +1702,42 @@ test("バウンサー: 着地の反動で跳ね続けられ、ボールモード
   clean(s)
 })
 
+test("ランキング: 上位10人を保存し、いない人も残り、本人の順位が出る", () => {
+  const { s, ids } = lobby(12)
+  ids.forEach((id, i) => s.eval(`P["${id}"].wins = ${i + 1}; P["${id}"].tags = ${i === 3 ? 0 : 100 - i}`))
+  s.secs(1.1)
+  const last = ids[11], p = s.players[last], db = (k) => JSON.parse(s.lobbyDb["pta_rank_" + k])
+  assert.deepStrictEqual(db("wins").map((e) => e[2]), [12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
+  assert.ok(db("tags").length === 10 && db("tags")[0][1] === "P1" && !db("tags").some((e) => e[1] === "P4"))
+  s.use(last, 6)
+  assert.strictEqual(p.opened, "rankWins")
+  s.secs(1); s.say(last, "!rank tags")
+  assert.strictEqual(p.opened, "rankTags")
+  const w = p.shop.rankWins
+  assert.ok(w.r0.customTitle === "1位  P12" && w.r0.buyButtonText === "12勝" && w.r0.isSelected && !w.r0.canBuy && w.me.customTitle === "あなた: 1位")
+  assert.strictEqual(s.players[ids[0]].shop.rankWins.me.customTitle, "あなた: 圏外")
+  assert.match(p.text.RightInfoText, /勝利数1位 {2}P12 12\nタッチ数1位 {2}P1 100/)
+  // 退出しても残り、読み込み直しても同じ。同じ人が二重に載らない
+  s.leave(last); s.load(); s.secs(3)
+  assert.strictEqual(db("wins")[0][1], "P12")
+  const back = s.join("P12"); s.secs(2)
+  s.eval(`P["${back}"].wins = 20`); s.secs(1.1)
+  assert.ok(db("wins")[0][2] === 20 && db("wins").filter((e) => e[1] === "P12").length === 1)
+  clean(s)
+  // 読めないときは上書きしない。壊れた記録でも止まらない。長い名前でも大きすぎない
+  const raw = s.lobbyDb.pta_rank_wins, get = s.api.getLobbyDbValue
+  s.load(); s.api.getLobbyDbValue = () => { throw new Error("db") }
+  s.secs(3); assert.strictEqual(s.lobbyDb.pta_rank_wins, raw)
+  s.api.getLobbyDbValue = get; s.problems.length = 0
+  s.lobbyDb.pta_rank_wins = "{x"; s.load(); s.secs(3)
+  assert.strictEqual(db("wins")[0][2], 20)
+  const big = lobby(10).s
+  big.eval("for (const s of all()) { s.name = '長'.repeat(30); s.wins = s.tags = 123456 }")
+  big.secs(1.1)
+  assert.strictEqual(JSON.parse(big.lobbyDb.pta_rank_wins).length, 10)
+  clean(big)
+})
+
 const JP = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/
 // 英語の人に届く文字を集め、日本語が残っていたら失敗させる
 function watchEnglish(s) {

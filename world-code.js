@@ -67,7 +67,7 @@ const CFG = {
   scanPerTick: 3000,     // 1 tick に調べるマスの上限
   chunkWaitMs: 12000,    // 読み込まれないチャンクを待つ時間。過ぎたら飛ばす
 }
-// ここから下は index.js を短くしたもの (653b81d99605)。直すときは index.js を変えて node build.js を実行する
+// ここから下は index.js を短くしたもの (9e8aec856bbc)。直すときは index.js を変えて node build.js を実行する
 const LOBBY=22;const LOBBY_H=Math.max(8,CFG.ceiling.lobby);const MAP_VERSION=7;const COL={white:"#ffffff",gray:"#aab4c2",gold:"#ffd34d",red:"#ff4d4d",orange:"#ff9a3d",blue:"#4dc3ff",ice:"#a8ecff",
 green:"#6dff8f",purple:"#c98bff",dark:"#7d8896"};const MODES={infection:{name:"増え鬼",color:COL.red,icon:"Red Concrete",text:"タッチされたら鬼になる。120秒逃げ切れば逃走者の勝ち。",start(e){startOni(e)},touch(e,t){
 if(e.role!=="oni"||t.role!=="runner")return;credit(e,t,"タッチ成功!",COL.red);setRole(t,"oni");t.noTouchUntil=now()+700;big(t,"鬼になった!",COL.red,48);shake(t,.5,300)
@@ -191,8 +191,9 @@ text:"画面の文字を日本語にする",done:"言語を日本語にしまし
 "3人以上の爆弾鬼ごっこで、一度も爆弾を持たずに勝つ":"Win Hot Potato with 3 or more players without ever holding the bomb",王冠の支配者:"Crown Ruler",王冠争奪戦で3回勝つ:"Win Crown Tag 3 times",連勝街道:"On a Roll","3連勝する":"Win 3 in a row",
 不敗神話:"Undefeated","5連勝する":"Win 5 in a row",大富豪:"Tycoon",試合で合計2000コイン稼ぐ:"Earn 2000 coins in matches",Kitコレクター:"Kit Collector",すべてのKitを手に入れる:"Own every kit","称号獲得: ":"New title: ",
 " が称号【":" earned the title [","】を獲得!":"]!","】の条件: ":"] requires: ","称号を【":"Title set to [","】に変更":"]","【":"[","】":"]","記録を読み込めませんでした。入り直すと直ることがあります。":"Could not load your data. Rejoining may fix it.",
-" コイン":" coins","能力リセット!":"Ability reset!","スキル短縮!":"Skill ready sooner!",参加しない:"Sitting out",空き部屋待ち:"Waiting for a free room",ポータル設置:"Place Portal",ポータルを置いていない:"You have no portal",
-"ポータルがつながった!":"Portals linked!",ポータル:"Portal",
+" コイン":" coins","能力リセット!":"Ability reset!","スキル短縮!":"Skill ready sooner!",参加しない:"Sitting out",空き部屋待ち:"Waiting for a free room",勝利数ランキング:"Most Wins",タッチ数ランキング:"Most Tags",勝利数1位:"Most wins",
+タッチ数1位:"Most tags",回タッチ:" tags",勝:" wins","あなた: ":"You: ",圏外:"not in the top 10",位:".",ランキング:"Ranking",ポータル設置:"Place Portal",ポータルを置いていない:"You have no portal","ポータルがつながった!":"Portals linked!",
+ポータル:"Portal",
 "足元に入口を置き、別の場所にもう1つ置くとつながる (25秒)。入ると自分と味方だけが反対側へ飛び、2.5秒加速":"Place a portal at your feet, then a second one elsewhere to link them (25s). Only you and your allies can go through, with a 2.5s speed boost",
 "緊急ワープ!":"Emergency Warp!",緊急ワープ:"Emergency Warp","どこにいても、いちばん遠い自分のポータルへ飛ぶ。周囲5ブロックの味方も連れていく":"Warp from anywhere to your farthest portal. Allies within 5 blocks come along",
 もう1つ置くとつながる:"Place one more to link",出口がふさがっている:"The exit is blocked",ほかの場所で使おう:"Use it somewhere else",フレイム:"Flame",ファイアラン:"Fire Run",
@@ -235,7 +236,7 @@ text:"画面の文字を日本語にする",done:"言語を日本語にしまし
 "マップが見つかりません。!buildmap を実行してください。":"Map not found. Run !buildmap.",右クリック:"Right-click",名前:"Name",勝利:"Wins",タッチ:"Tags",
 "PARKOUR TAG ARENA へようこそ。アイテムかNPCを右クリックすると、Kit・投票・称号・練習部屋を使えます。":"Welcome to PARKOUR TAG ARENA. Right-click an item or NPC to use kits, voting, titles and the practice room.",
 "マップが未建築です。!buildmap を実行してください。":"The map is not built yet. Run !buildmap.","着地失敗!":"Bad landing!",
-"!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !afk  試合への参加の切り替え   !lang  言語":"!shop  kit shop   !vote <mode>  !stage <stage>  vote   !kit <kit>  equip   !title  titles   !practice [kit]  enter or leave practice   !lobby  back to lobby   !stats  your stats   !afk  join or sit out   !lang  language",
+"!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !rank  ランキング   !afk  試合への参加の切り替え   !lang  言語":"!shop  kit shop   !vote <mode>  !stage <stage>  vote   !kit <kit>  equip   !title  titles   !practice [kit]  enter or leave practice   !lobby  back to lobby   !stats  your stats   !rank  ranking   !afk  join or sit out   !lang  language",
 "モード: ":"Modes: ","ステージ: 1":"Stages: 1","管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug":"Admin: !buildmap  !start [mode] [stage]  !stop  !coins [name] <amount>  !debug",
 "   勝利 ":"   Wins ","   タッチ ":"   Tags ","   最高 ":"   Best streak ","連勝   Kit ":"   Kits ","   称号 ":"   Titles ","先に !buildmap でマップを作ってください":"Build the map first with !buildmap",
 参加できるプレイヤーがいません:"No players can join",試合中ではありません:"No match is running",管理者が試合を中止しました:"An admin stopped the match","使い方: !coins [名前] <数>":"Usage: !coins [name] <amount>"," はいません":" is not here",
@@ -255,7 +256,7 @@ for(const t in shared)for(const o in shared[t])call("setOtherEntitySetting",e.id
 ;refreshShops(e);for(const t in e.opts){if(JP.test(e.opts[t]))call("setClientOption",e.id,t,JSON.parse(e.opts[t]))}showShared(e);if(playing(e)){if(byItem(KITS[e.mKit]))giveItem(e,"main")
 ;giveItem(e,"sub")}if(e.practice)practiceTools(e);else if(!e.inMatch&&mapReady)lobbyItems(e);e.hudDirty=true;small(e,LANGS[t].done,COL.green);sound(e,"rpgMetalClick",.6,1.2)}
 function refreshLangShop(e){Object.keys(LANGS).forEach((t,o)=>{const n=e.lang===t;call("createShopItemForPlayer",e.id,"language",t,{image:"Book",canBuy:!n||!e.langSet,isSelected:n,sortPriority:9-o,
-customTitle:LANGS[t].name,buyButtonText:n&&e.langSet?"選択中":"この言語にする",description:LANGS[t].text})})}function refreshShops(e){refreshKitShop(e);refreshVoteShop(e);refreshTitleShop(e)
+customTitle:LANGS[t].name,buyButtonText:n&&e.langSet?"選択中":"この言語にする",description:LANGS[t].text})})}function refreshShops(e){refreshKitShop(e);refreshVoteShop(e);refreshTitleShop(e);refreshRankShop(e)
 ;refreshPracticeShop(e);refreshLangShop(e)}function txt(e,t,o,n){const i={color:t||COL.white};if(o)i.fontSize=o+"px";if(n)i.fontWeight="bold";return{str:String(e),style:i}}
 const say=(e,t,o)=>call("sendMessage",e.id,[txt(t,o)]);const sayAll=(e,t)=>{for(const o of all())say(o,e,t)};const sayHere=(e,t)=>{for(const o of all())if(!o.inMatch||o.room===M)say(o,e,t)}
 ;const big=(e,t,o,n,i)=>e.dummy||call("sendFlyingMiddleMessage",e.id,[txt(t,o,n||40,true)],100,i||1300)
@@ -307,23 +308,33 @@ const t=e=>{const t=Math.floor(Number(e));return t>0?t:0};e.coins=t(api.getPlaye
 ;e.kit=e.kits.indexOf(n)>=0?n:"spider";const i=guard("stats",()=>JSON.parse(api.getPlayerDbValue(e.id,DB.stats)||"{}"),{})||{};for(const o of STAT_KEYS)e.st[o]=t(i[o]);e.titles=earnedTitles(e)
 ;const r=api.getPlayerDbValue(e.id,DB.title);e.title=e.titles.indexOf(r)>=0?r:"rookie";const s=api.getPlayerDbValue(e.id,DB.lang);if(LANGS[s]){e.lang=s;e.langSet=true}e.canSave=true
 ;e.saved=saveData(e)}catch(t){noteErr("load",t);say(e,"記録を読み込めませんでした。入り直すと直ることがあります。",COL.red)}}const saveData=e=>({coins:e.coins,wins:e.wins,tags:e.tags,kits:e.kits.join(","),kit:e.kit,
-stats:JSON.stringify(e.st),title:e.title,lang:e.langSet?e.lang:""});function savePlayer(e){if(!e.canSave)return;const t=saveData(e);for(const o in t){if(t[o]===e.saved[o])continue;try{
-api.setPlayerDbValue(e.id,DB[o],t[o]);e.saved[o]=t[o]}catch(e){noteErr("save "+o,e)}}}function addCoins(e,t){e.coins=Math.max(0,e.coins+t);showCoins(e,t);if(!e.inMatch)refreshKitShop(e)}
-function showCoins(e,t){e.flash=(t>=0?"+":"")+t;e.flashUntil=now()+1500;e.hudDirty=true;call("setCurrencyAmount",e.id,"coins",e.coins);if(t>0){sound(e,"coinsDrop",.5,1+Math.random()*.3)
-;small(e,"+"+t+" コイン",COL.gold)}}function pay(e,t,o,n){if(M.solo)return;const i=n+o.id;if(e.paid[i]&&now()-e.paid[i]<CFG.samePairMs)return;e.paid[i]=now();e.st.earned+=t;addCoins(e,t)}
-function credit(e,t,o,n){e.mTags++;e.tags++;big(e,e.mTags>1?o+" x"+e.mTags:o,n,40);sound(e,"exp_levelup",.7,1+Math.min(e.mTags,8)*.06);pay(e,CFG.coin.touch,t,"touch");refund(e);comboUp(e,"タッチ",2)}
-function refund(e){const t=now();e.airMoves=0;if(e.cd.main>t){e.cd.main=t;small(e,"能力リセット!",COL.green)}else if(!KITS[e.mKit].main.cd&&e.cd.sub>t){e.cd.sub-=4e3;small(e,"スキル短縮!",COL.green)}}
-function isAdmin(e){if(CFG.admins.indexOf(e.name)>=0||e.dbId&&CFG.admins.indexOf(e.dbId)>=0)return true;return!!(CFG.ownerIsAdmin&&e.dbId&&guard("owner",()=>api.ownerDbId===e.dbId,false))}
-function opt(e,t,o){const n=JSON.stringify(o);if(e.opts[t]===n)return;e.opts[t]=n;call("setClientOption",e.id,t,o)}function ent(e,t,o){const n=JSON.stringify(o);if(e.look[t]===n)return;e.look[t]=n
-;share(e.id,t,o)}function attach(e,t,o,n){const i=JSON.stringify(o||null);if((e.look[t]||"null")===i)return;e.look[t]=i;if(o)call("updateEntityNodeMeshAttachment",e.id,t,"BloxdBlock",{blockName:o[0],
-size:o[1]},n,[0,0,0]);else call("updateEntityNodeMeshAttachment",e.id,t,null)}const kitNow=e=>KITS[e.inMatch||e.practice?e.mKit:e.kit];const roleKey=e=>e.role==="lobby"&&e.afk?"afk":e.role
-;function applyLook(e){const t=ROLES[roleKey(e)];const o=e.invisUntil>now();const n=iced(e);ent(e,"nameTagInfo",o?{content:[]}:{...n?{border:{colour:COL.ice,style:"glow"}}:null,
-content:[txt(t.tag+e.name,t.tag?t.color:COL.white)],subtitle:[txt("【"+titleOf(e.title).name+"】 ",titleOf(e.title).color),txt(kitNow(e).name,kitNow(e).color)]})
-;ent(e,"overlayColour",o?null:n?"#7fdfff":t.tint||null);const i=e.role!=="spec";if(i&&e.look.canSee==="false")e.look.HeadMesh=e.look.TorsoNode="?";if(i)ent(e,"canSee",true)
-;attach(e,"HeadMesh",o?null:t.hat,[0,.95,0]);const r=e.slowUntil>now()?e.wrap:null;attach(e,"TorsoNode",e.role==="frozen"?["Ice",[1.15,2.1,1.15]]:r&&[r,[1.15,2,1.15]],[0,0,0])
-;if(!i)ent(e,"canSee",false);opt(e,"cameraTint",e.role==="frozen"?[.55,.85,1,.25]:r==="Cobweb"?[1,1,1,.2]:r==="Snow"||r==="Ice"?[.6,.85,1,.25]:r?[1,.8,.3,.25]:null)}function setRole(e,t){e.role=t
-;e.hudDirty=true;call("clearDirectionArrow",e.id,null);applyLook(e);updateBoard(e)}function updateBoard(e){const t={role:ROLES[roleKey(e)].label,title:titleOf(e.title).name,kit:kitNow(e).name,
-coins:e.coins,wins:e.wins,tags:e.tags};const o=JSON.stringify(t);if(o===e.board)return;e.board=o;share(e.id,"lobbyLeaderboardValues",t)
+stats:JSON.stringify(e.st),title:e.title,lang:e.langSet?e.lang:""});const RANK_SIZE=10;const RANKS={wins:{page:"rankWins",title:"勝利数ランキング",first:"勝利数1位",unit:"勝",color:COL.gold},tags:{page:"rankTags",
+title:"タッチ数ランキング",first:"タッチ数1位",unit:"回タッチ",color:COL.orange}};const ranking={wins:null,tags:null};function loadRanking(){for(const e in RANKS){if(ranking[e])continue
+;const t=api.getLobbyDbValue("pta_rank_"+e);const o=guard("rank",()=>JSON.parse(t||"[]"),[]);ranking[e]=(Array.isArray(o)?o:[]).filter(e=>Array.isArray(e)&&e.length===3&&e[2]>0)}}
+function updateRanking(){loadRanking();let e=false;for(const t in RANKS){const o=JSON.stringify(ranking[t]);let n=ranking[t];for(const e of all()){if(!e.canSave||!e[t])continue
+;if(!e.dbId)e.dbId=call("getPlayerDbId",e.id);if(!e.dbId)continue;const o=[e.dbId,e.name.slice(0,16),e[t]];const i=n.findIndex(t=>t[0]===e.dbId)
+;if(i>=0)n[i]=o;else if(n.length<RANK_SIZE||e[t]>Math.min(...n.map(e=>e[2])))n.push(o)}n=ranking[t]=n.sort((e,t)=>t[2]-e[2]).slice(0,RANK_SIZE);const i=JSON.stringify(n);if(i===o)continue;e=true
+;call("setLobbyDbValue","pta_rank_"+t,i)}if(e)for(const e of all())if(!e.inMatch){refreshRankShop(e);e.hudDirty=true}}function refreshRankShop(e){for(const t in RANKS){const o=RANKS[t]
+;const n=ranking[t]||[];const i=e.dbId?n.findIndex(t=>t[0]===e.dbId):-1;const r=(t,n,i,r,s,a)=>call("createShopItemForPlayer",e.id,o.page,t,{image:n,canBuy:false,isSelected:s,sortPriority:a,
+customTitle:i,buyButtonText:r,description:o.title});r("me","Book","あなた: "+(i>=0?i+1+"位":"圏外"),e[t]+o.unit,false,99);for(let e=0;e<RANK_SIZE;e++){const t=n[e]
+;r("r"+e,["Gold Bar","Iron Bar","Copper Wire"][e]||"Coal",e+1+"位  "+(t?t[1]:"-"),t?t[2]+o.unit:"-",e===i,RANK_SIZE-e)}}}function savePlayer(e){if(!e.canSave)return;const t=saveData(e)
+;for(const o in t){if(t[o]===e.saved[o])continue;try{api.setPlayerDbValue(e.id,DB[o],t[o]);e.saved[o]=t[o]}catch(e){noteErr("save "+o,e)}}}function addCoins(e,t){e.coins=Math.max(0,e.coins+t)
+;showCoins(e,t);if(!e.inMatch)refreshKitShop(e)}function showCoins(e,t){e.flash=(t>=0?"+":"")+t;e.flashUntil=now()+1500;e.hudDirty=true;call("setCurrencyAmount",e.id,"coins",e.coins);if(t>0){
+sound(e,"coinsDrop",.5,1+Math.random()*.3);small(e,"+"+t+" コイン",COL.gold)}}function pay(e,t,o,n){if(M.solo)return;const i=n+o.id;if(e.paid[i]&&now()-e.paid[i]<CFG.samePairMs)return;e.paid[i]=now()
+;e.st.earned+=t;addCoins(e,t)}function credit(e,t,o,n){e.mTags++;e.tags++;big(e,e.mTags>1?o+" x"+e.mTags:o,n,40);sound(e,"exp_levelup",.7,1+Math.min(e.mTags,8)*.06);pay(e,CFG.coin.touch,t,"touch")
+;refund(e);comboUp(e,"タッチ",2)}function refund(e){const t=now();e.airMoves=0;if(e.cd.main>t){e.cd.main=t;small(e,"能力リセット!",COL.green)}else if(!KITS[e.mKit].main.cd&&e.cd.sub>t){e.cd.sub-=4e3
+;small(e,"スキル短縮!",COL.green)}}function isAdmin(e){if(CFG.admins.indexOf(e.name)>=0||e.dbId&&CFG.admins.indexOf(e.dbId)>=0)return true
+;return!!(CFG.ownerIsAdmin&&e.dbId&&guard("owner",()=>api.ownerDbId===e.dbId,false))}function opt(e,t,o){const n=JSON.stringify(o);if(e.opts[t]===n)return;e.opts[t]=n;call("setClientOption",e.id,t,o)}
+function ent(e,t,o){const n=JSON.stringify(o);if(e.look[t]===n)return;e.look[t]=n;share(e.id,t,o)}function attach(e,t,o,n){const i=JSON.stringify(o||null);if((e.look[t]||"null")===i)return;e.look[t]=i
+;if(o)call("updateEntityNodeMeshAttachment",e.id,t,"BloxdBlock",{blockName:o[0],size:o[1]},n,[0,0,0]);else call("updateEntityNodeMeshAttachment",e.id,t,null)}
+const kitNow=e=>KITS[e.inMatch||e.practice?e.mKit:e.kit];const roleKey=e=>e.role==="lobby"&&e.afk?"afk":e.role;function applyLook(e){const t=ROLES[roleKey(e)];const o=e.invisUntil>now()
+;const n=iced(e);ent(e,"nameTagInfo",o?{content:[]}:{...n?{border:{colour:COL.ice,style:"glow"}}:null,content:[txt(t.tag+e.name,t.tag?t.color:COL.white)],
+subtitle:[txt("【"+titleOf(e.title).name+"】 ",titleOf(e.title).color),txt(kitNow(e).name,kitNow(e).color)]});ent(e,"overlayColour",o?null:n?"#7fdfff":t.tint||null);const i=e.role!=="spec"
+;if(i&&e.look.canSee==="false")e.look.HeadMesh=e.look.TorsoNode="?";if(i)ent(e,"canSee",true);attach(e,"HeadMesh",o?null:t.hat,[0,.95,0]);const r=e.slowUntil>now()?e.wrap:null
+;attach(e,"TorsoNode",e.role==="frozen"?["Ice",[1.15,2.1,1.15]]:r&&[r,[1.15,2,1.15]],[0,0,0]);if(!i)ent(e,"canSee",false)
+;opt(e,"cameraTint",e.role==="frozen"?[.55,.85,1,.25]:r==="Cobweb"?[1,1,1,.2]:r==="Snow"||r==="Ice"?[.6,.85,1,.25]:r?[1,.8,.3,.25]:null)}function setRole(e,t){e.role=t;e.hudDirty=true
+;call("clearDirectionArrow",e.id,null);applyLook(e);updateBoard(e)}function updateBoard(e){const t={role:ROLES[roleKey(e)].label,title:titleOf(e.title).name,kit:kitNow(e).name,coins:e.coins,
+wins:e.wins,tags:e.tags};const o=JSON.stringify(t);if(o===e.board)return;e.board=o;share(e.id,"lobbyLeaderboardValues",t)
 ;call("setTargetedPlayerSettingForEveryone",e.id,"colorInLobbyLeaderboard",ROLES[roleKey(e)].color,true)}function updateHud(e){inRoom(e.room,()=>drawHud(e))}function drawHud(e){e.hudDirty=false
 ;const t=now();const o=[];const n=(e,t,n)=>o.push(txt(e+"  ",COL.gray),txt(t+"\n",n));let i=null;if(e.practice){const t=e.afk?"参加しない":lobbyStatus();const o=lobbyEndsAt&&!e.afk
 ;n("モード","練習部屋",COL.green);n("次の試合",t,o?COL.green:COL.gray);i=[txt(o?"練習部屋  試合開始まで ":"練習部屋  ",COL.white,20,true),txt(e.afk?"試合への参加 OFF":t,o?COL.green:COL.gray,20,true)]}else if(M&&M.phase!=="result"){
@@ -333,10 +344,11 @@ const o=MODES[M.mode];const r=M.mode==="hot_potato"&&!M.solo;const s=M.phase==="
 ;if(M.mode==="hot_potato")n("生存",players().length+"人 / 爆弾 x"+l("bomb"),COL.white);if(M.mode==="crown_tag"){if(e.inMatch)n("ポイント",e.points+"pt",COL.gold)
 ;const t=players().sort((e,t)=>t.points-e.points)[0];if(t)n("首位",t.name.slice(0,16)+" "+t.points+"pt",COL.white)}i=[txt(o.name+"  ",o.color,20,true),txt(s,a?COL.red:COL.white,20,true)]}else if(M){
 n("モード",MODES[M.mode].name,MODES[M.mode].color);n("残り時間","終了",COL.white)}else{n("モード","ロビー",COL.white);n("残り時間",lobbyStatus(),lobbyEndsAt?COL.green:COL.gray)
-;if(rooms.length)n("試合中の部屋",rooms.length+" / "+STAGE_KEYS.length,COL.white);n("モード投票",leading("mode"),COL.white);n("ステージ投票",leading("stage"),COL.white)
-;n("称号",titleOf(e.title).name,titleOf(e.title).color);i=[txt(lobbyEndsAt?"試合開始まで ":"",COL.white,20,true),txt(lobbyStatus(),lobbyEndsAt?COL.green:COL.gray,20,true)]}const r=ROLES[roleKey(e)]
-;n("役割",r.label,r.color);n("Kit",kitNow(e).name,kitNow(e).color);o.push(txt("コイン  ",COL.gray),txt(e.coins,COL.gold));if(e.flashUntil>t)o.push(txt("  "+e.flash,COL.green,20,true))
-;const s=[txt("PARKOUR TAG ARENA\n",COL.gold,18,true)].concat(o);const a=JSON.stringify([s,i]);if(a!==e.hudText){e.hudText=a;opt(e,"RightInfoText",s);opt(e,"middleTextTop",i||"")}
+;if(rooms.length)n("試合中の部屋",rooms.length+" / "+STAGE_KEYS.length,COL.white);n("モード投票",leading("mode"),COL.white);n("ステージ投票",leading("stage"),COL.white);for(const e in RANKS){
+const t=(ranking[e]||[])[0];if(t)n(RANKS[e].first,t[1]+" "+t[2],RANKS[e].color)}n("称号",titleOf(e.title).name,titleOf(e.title).color)
+;i=[txt(lobbyEndsAt?"試合開始まで ":"",COL.white,20,true),txt(lobbyStatus(),lobbyEndsAt?COL.green:COL.gray,20,true)]}const r=ROLES[roleKey(e)];n("役割",r.label,r.color);n("Kit",kitNow(e).name,kitNow(e).color)
+;o.push(txt("コイン  ",COL.gray),txt(e.coins,COL.gold));if(e.flashUntil>t)o.push(txt("  "+e.flash,COL.green,20,true));const s=[txt("PARKOUR TAG ARENA\n",COL.gold,18,true)].concat(o)
+;const a=JSON.stringify([s,i]);if(a!==e.hudText){e.hudText=a;opt(e,"RightInfoText",s);opt(e,"middleTextTop",i||"")}
 opt(e,"middleTextUpper",e.role==="frozen"&&M&&M.phase==="play"?[txt("氷漬け - 味方のタッチで復活",COL.ice,24,true)]:e.role==="spec"&&M&&M.phase==="play"?[txt("脱落 - 観戦中  (4番: ロビー  5番: 練習部屋)",COL.gray,24,true)]:"")
 ;updateBoard(e)}function lobbyStatus(){if(build)return"マップ建築中 "+buildPercent()+"%";if(!mapReady)return"マップ準備中";if(!freeStages().length)return"空き部屋待ち"
 ;if(lobbyEndsAt)return Math.max(0,Math.ceil((lobbyEndsAt-now())/1e3))+"秒";return"あと"+Math.max(1,CFG.minPlayers-waiting().length)+"人で開始"}function refreshKitShop(e){KIT_KEYS.forEach((t,o)=>{
@@ -359,10 +371,10 @@ const t=topKeys("stage",e);if(t.length)return pick(t);const o=(e||waiting()).len
 ;const r=Math.min(...i.map(n));return pick(i.filter(e=>n(e)===r))}function chooseKit(e,t){const o=KITS[t];if(!o)return;if(e.kits.indexOf(t)<0){
 if(e.coins<o.price)return say(e,o.name+" はあと "+(o.price-e.coins)+" コイン必要です",COL.red);e.kits.push(t);e.kit=t;addCoins(e,-o.price);sound(e,"cashRegister",.7,1);big(e,o.name+" を手に入れた!",COL.gold,36)}else{
 e.kit=t;sound(e,"rpgMetalClick",.6,1.1);small(e,o.name+" を装備",o.color)}if(e.inMatch)say(e,"装備の変更は次の試合から反映されます",COL.gray);if(e.practice)enterPractice(e,t);savePlayer(e);refreshKitShop(e);applyLook(e)
-;checkTitles(e);e.hudDirty=true}function openShop(e,t){if(now()-e.shopAt<300)return;e.shopAt=now();if(e.inMatch)refreshKitShop(e);call("openShop",e.id,false,t)}function boost(e,t,o){e.boostMul=t
-;e.boostUntil=now()+o}const iced=e=>e.slowMul===0&&e.slowUntil>now();function slow(e,t,o,n){if(iced(e))return;e.slowMul=t;e.slowUntil=now()+o;e.wrap=n||null;preset("slownessInner",e.pos,.6)
-;if(e.dummy)return;applyLook(e)}function syncMove(e){const t=now();const o=!!e.hold||e.role==="frozen"||iced(e);const n=e.boostUntil>t;const i=e.slowUntil>t;const r=e.invisUntil>t;const s=kitNow(e)
-;const a=e.practice||e.inMatch;let l=CFG.runSpeed*(a&&e.role!=="spec"?s.speed||1:1);if(e.surgeUntil>t)l*=CFG.surge;if(n)l*=e.boostMul
+;checkTitles(e);e.hudDirty=true}function openShop(e,t){if(now()-e.shopAt<300)return;e.shopAt=now();if(e.inMatch){refreshKitShop(e);refreshRankShop(e)}call("openShop",e.id,false,t)}
+function boost(e,t,o){e.boostMul=t;e.boostUntil=now()+o}const iced=e=>e.slowMul===0&&e.slowUntil>now();function slow(e,t,o,n){if(iced(e))return;e.slowMul=t;e.slowUntil=now()+o;e.wrap=n||null
+;preset("slownessInner",e.pos,.6);if(e.dummy)return;applyLook(e)}function syncMove(e){const t=now();const o=!!e.hold||e.role==="frozen"||iced(e);const n=e.boostUntil>t;const i=e.slowUntil>t
+;const r=e.invisUntil>t;const s=kitNow(e);const a=e.practice||e.inMatch;let l=CFG.runSpeed*(a&&e.role!=="spec"?s.speed||1:1);if(e.surgeUntil>t)l*=CFG.surge;if(n)l*=e.boostMul
 ;if(e.combo)l=Math.max(l,Math.min(l*(1+Math.min(e.combo,8)*CFG.comboSpeed),3));if(i)l*=e.slowMul;opt(e,"speedMultiplier",o?.001:Math.round(l*1e3)/1e3)
 ;opt(e,"jumpAmount",o?.001:i&&e.slowMul<.4?5:CFG.jumpPower);opt(e,"airFrictionScale",!o&&e.glideUntil>t?0:a?CFG.airDrag:1);effect(e,"Speed",!o&&a&&(n||FAST_ROLES[e.role])?CFG.oniSpeedLevel:0)
 ;opt(e,"airAccScale",a&&!o?CFG.airControl:1);const c=effect(e,"Slowness",i?1:0);const u=effect(e,"Invisible",r?1:0);if(c||u)applyLook(e)}function effect(e,t,o){if((e.move[t]||0)===o)return false
@@ -429,11 +441,11 @@ const t=call("getVelocity",e.id)||[0,0,0];fling(e,[t[0],Math.max(t[1],0)*.5+11,t
 ;if(inArena(o,0,zoneOf(e))&&!solid(n.x,n.y+t+1,n.z)&&!solid(n.x,n.y+t+2,n.z)){i=o;r=true}}}const s=t=>{const o=CFG.gravity;return[(i[0]-e.pos[0])/t,(i[1]-e.pos[1])/t+.5*o*t,(i[2]-e.pos[2])/t]}
 ;const a=e.pos.slice();const l=clamp(dist3(a,i)/34,.26,.7);const c=s(l);fling(e,c,1,l*1e3);e.hookUntil=now()+l*1e3;const u=e.flingId
 ;const f=()=>P[e.id]===e&&e.flingId===u&&playing(e)&&e.role!=="frozen";laterFor(e,l*500,()=>{if(!f())return;const t=l/2;const o=[a[0]+c[0]*t,a[1]+c[1]*t-.5*CFG.gravity*t*t,a[2]+c[2]*t]
-;if(dist3(o,e.pos)>2.5){const o=s(Math.max(.25,t));call("setVelocity",e.id,o[0],o[1],o[2])}});const p=flat([i[0]-a[0],0,i[2]-a[2]]);if(r)laterFor(e,l*1e3,()=>{if(!f())return
-;const t=(i[0]-e.pos[0])*p[0]+(i[2]-e.pos[2])*p[2]
-;if(t<.8)call("setVelocity",e.id,c[0]*.35,clamp(c[1]-CFG.gravity*l,-4,5),c[2]*.35);else if(t<3.5&&Math.abs(e.pos[1]-i[1])<3)call("setVelocity",e.id,p[0]*6,clamp((i[1]-e.pos[1])*4,5,11),p[2]*6)})
-;const d=call("attemptCreateMeshEntity","Box",{width:.5,height:.5,depth:.5,diffuseColor:[255,90,90],emissiveColor:[255,60,60],lineToEId:e.id},"");if(d){call("setPosition",d,n.pos[0],n.pos[1],n.pos[2])
-;later(l*1e3+100,()=>call("deleteMeshEntity",d))}for(let e=1;e<=8;e++){const t=e/8;burst([o[0]+(n.pos[0]-o[0])*t,o[1]+(n.pos[1]-o[1])*t,o[2]+(n.pos[2]-o[2])*t],"glint",5,[255,170,170],{r:.15,power:1,
+;if(dist3(o,e.pos)>2.5){const o=s(Math.max(.25,t));call("setVelocity",e.id,o[0],o[1],o[2])}});const d=flat([i[0]-a[0],0,i[2]-a[2]]);if(r)laterFor(e,l*1e3,()=>{if(!f())return
+;const t=(i[0]-e.pos[0])*d[0]+(i[2]-e.pos[2])*d[2]
+;if(t<.8)call("setVelocity",e.id,c[0]*.35,clamp(c[1]-CFG.gravity*l,-4,5),c[2]*.35);else if(t<3.5&&Math.abs(e.pos[1]-i[1])<3)call("setVelocity",e.id,d[0]*6,clamp((i[1]-e.pos[1])*4,5,11),d[2]*6)})
+;const p=call("attemptCreateMeshEntity","Box",{width:.5,height:.5,depth:.5,diffuseColor:[255,90,90],emissiveColor:[255,60,60],lineToEId:e.id},"");if(p){call("setPosition",p,n.pos[0],n.pos[1],n.pos[2])
+;later(l*1e3+100,()=>call("deleteMeshEntity",p))}for(let e=1;e<=8;e++){const t=e/8;burst([o[0]+(n.pos[0]-o[0])*t,o[1]+(n.pos[1]-o[1])*t,o[2]+(n.pos[2]-o[2])*t],"glint",5,[255,170,170],{r:.15,power:1,
 size:.4})}preset("redFirecrackerSmall",n.pos);burst(n.pos,"square_particle",24,[255,255,255],{power:6,size:.25});ring(e.pos,.7,[255,120,120],"glint");trail(e,l*1e3+200,"glint",[255,110,110],.45)
 ;soundAt(e.pos,"bow",.8,1.3);soundAt(n.pos,"rpgMetalClick",.7,1);return true}function useWeb(e){const t=foes(e,6);if(!t.length)return"近くに敵がいない"
 ;for(let t=0;t<3;t++)laterFor(e,t*90,()=>ring(e.pos,1.5+t*2,[245,245,255],"square_particle",.35));burst([e.pos[0],e.pos[1]+.8,e.pos[2]],"square_particle",80,[240,240,240],{r:1,power:14,size:.3,life:.6
@@ -636,25 +648,25 @@ const t=MODES[M.mode];if(t.everyTick&&!M.solo)t.everyTick();else if(e>=M.endsAt)
 ;if(M.phase!=="play")return;for(const e of players())guard("kit",()=>tickKit(e));if(M.phase!=="play")return;if(tickN%2===0)tickDodge();if(tickN%4===0)updateArrows()
 }else if(M.phase==="result"&&e>=M.resultUntil)closeMatch()}function lockItems(e,t){for(const o of["canChange","inventoryItemsMoveable","useFullInventory","canCraft","canPickUpItems"])opt(e,o,!t)}
 const LOBBY_ITEMS=[{item:"Gold Coin",name:"Kitショップ",does:"開く",page:"kit"},{item:"Diamond",name:"モード投票",does:"開く",page:"mode"},{item:"Gold Key",name:"ステージ投票",does:"開く",page:"stage"},{item:"Star Alloy",
-name:"称号",does:"開く",page:"title"},{item:"Iron Sword",name:"練習部屋",does:"入る",run:e=>enterPractice(e)}];const LANG_SLOT=8;function giveJoinItem(e){
+name:"称号",does:"開く",page:"title"},{item:"Iron Sword",name:"練習部屋",does:"入る",run:e=>enterPractice(e)}];const RANK_SLOT=6;const LANG_SLOT=8;function giveJoinItem(e){
 call("setItemSlot",e.id,e.practice?4:LOBBY_ITEMS.length,e.afk?"Gray Concrete":"Lime Concrete",null,{customDisplayName:"試合への参加: "+(e.afk?"OFF":"ON"),
 customDescription:"右クリックで切り替え。OFF の間は、練習部屋にいても試合に呼ばれない"})}function toggleJoin(e){if(now()-e.joinAt<300)return;e.joinAt=now();e.afk=!e.afk;e.hudDirty=true;if(!e.inMatch){applyLook(e);updateBoard(e)
 ;if(mapReady)giveJoinItem(e)}small(e,"試合への参加: "+(e.afk?"OFF":"ON"),e.afk?COL.gray:COL.green);sound(e,"uiClick",.4,e.afk?.8:1.2);say(e,e.afk?"次の試合から参加しません。もう一度切り替えると戻ります":"次の試合から参加します",COL.gray)}
 const isBuilder=e=>!e.inMatch&&!e.practice&&isAdmin(e)&&call("getClientOption",e.id,"creative")===true;function lobbyItems(e){LOBBY_ITEMS.forEach((t,o)=>call("setItemSlot",e.id,o,t.item,null,{
-customDisplayName:t.name,customDescription:"右クリックで"+t.does}));giveJoinItem(e);call("setItemSlot",e.id,LANG_SLOT,"Book",null,{customDisplayName:"言語 / Language",customDescription:"右クリックで言語を選ぶ"})}
-function enterLobby(e){quitPractice(e);Object.assign(e,freshMatchState(e.kit));e.hold=null;e.role="lobby";e.ready=!!mapReady;call("clearDirectionArrow",e.id,null);opt(e,"canFly",false)
-;opt(e,"fallDamage",false);opt(e,"airJumpCount",0);opt(e,"customButtons",[]);opt(e,"crosshairText","");opt(e,"highlightedHotbarSlots",[]);opt(e,"movementBasedFovScale",1);opt(e,"middleTextLower","")
-;applyLook(e);syncMove(e);refreshShops(e);e.hudDirty=true;if(!mapReady)return;lockItems(e,!isBuilder(e));opt(e,"showKillfeed",false);opt(e,"visionMinLightColour","#8c8c8c");call("clearInventory",e.id)
-;lobbyItems(e);call("setSelectedInventorySlotI",e.id,0);call("setHealth",e.id,100);const t=all().indexOf(e);holdAt(e,lp(LOBBY_SPAWN[0]-2+t%5,LOBBY_SPAWN[1],LOBBY_SPAWN[2]),true)
-;call("setCameraDirection",e.id,[0,0,-1])}function lobbySecond(){if(build||!mapReady){lobbyEndsAt=0;return}const e=waiting().length;if(e<CFG.minPlayers||!freeStages().length){lobbyEndsAt=0;return}
-if(!lobbyEndsAt){lobbyEndsAt=now()+CFG.lobbySec*1e3;for(const e of waiting())sound(e,"drumSwish1",.4,1);return}const t=Math.ceil((lobbyEndsAt-now())/1e3)
-;if(t<=0)startRooms();else if(t<=5)for(const e of waiting())sound(e,"uiClick",.3,1)}function keepInLobby(e){if(e.hold||!mapReady||!e.ready)return;if(e.practice){
-if(!inArena(e.pos,-1,ROOM))holdAt(e,at(ROOM.at,...ROOM.spawn),true);return}const t=isBuilder(e);lockItems(e,!t);if(t)return;const o=lp(-1.5,-2,-1.5);const n=lp(LOBBY+1.5,LOBBY_H+1,LOBBY+1.5)
-;for(let t=0;t<3;t++)if(e.pos[t]<o[t]||e.pos[t]>n[t])return holdAt(e,lp(...LOBBY_SPAWN),true)}const ROOM={at:CFG.practice,size:24,height:Math.max(14,CFG.ceiling.practice),spawn:[12,0,20.5]}
-;const DUMMY_SPOTS=[{name:"練習人形 A",p:[10,0,11.5]},{name:"練習人形 B",p:[14,0,11.5]},{name:"動く人形",p:[12,0,7.5],walk:3.5}];function enterPractice(e,t){
-if(e.inMatch&&!leaveSpec(e))return say(e,"試合中は入れません",COL.gray);if(!mapReady||build)return say(e,"マップの準備中です",COL.gray);if(e.practice){if(t&&t!==e.mKit){armKit(e,t);practiceTools(e)
-;small(e,KITS[t].name+" に変更",KITS[t].color)}return}const o=call("getClientOption",e.id,"creative")===true;Object.assign(e,freshMatchState(t||e.kit));e.practice=true;e.creative=o;readyBody(e);armKit(e)
-;practiceTools(e);setRole(e,"practice");holdAt(e,at(ROOM.at,ROOM.spawn[0]-2+all().indexOf(e)%5,ROOM.spawn[1],ROOM.spawn[2]),true);call("setCameraDirection",e.id,[0,0,-1])
+customDisplayName:t.name,customDescription:"右クリックで"+t.does}));giveJoinItem(e);call("setItemSlot",e.id,RANK_SLOT,"Gold Bar",null,{customDisplayName:"ランキング",customDescription:"右クリックで開く"})
+;call("setItemSlot",e.id,LANG_SLOT,"Book",null,{customDisplayName:"言語 / Language",customDescription:"右クリックで言語を選ぶ"})}function enterLobby(e){quitPractice(e);Object.assign(e,freshMatchState(e.kit))
+;e.hold=null;e.role="lobby";e.ready=!!mapReady;call("clearDirectionArrow",e.id,null);opt(e,"canFly",false);opt(e,"fallDamage",false);opt(e,"airJumpCount",0);opt(e,"customButtons",[])
+;opt(e,"crosshairText","");opt(e,"highlightedHotbarSlots",[]);opt(e,"movementBasedFovScale",1);opt(e,"middleTextLower","");applyLook(e);syncMove(e);refreshShops(e);e.hudDirty=true;if(!mapReady)return
+;lockItems(e,!isBuilder(e));opt(e,"showKillfeed",false);opt(e,"visionMinLightColour","#8c8c8c");call("clearInventory",e.id);lobbyItems(e);call("setSelectedInventorySlotI",e.id,0)
+;call("setHealth",e.id,100);const t=all().indexOf(e);holdAt(e,lp(LOBBY_SPAWN[0]-2+t%5,LOBBY_SPAWN[1],LOBBY_SPAWN[2]),true);call("setCameraDirection",e.id,[0,0,-1])}function lobbySecond(){
+if(build||!mapReady){lobbyEndsAt=0;return}const e=waiting().length;if(e<CFG.minPlayers||!freeStages().length){lobbyEndsAt=0;return}if(!lobbyEndsAt){lobbyEndsAt=now()+CFG.lobbySec*1e3
+;for(const e of waiting())sound(e,"drumSwish1",.4,1);return}const t=Math.ceil((lobbyEndsAt-now())/1e3);if(t<=0)startRooms();else if(t<=5)for(const e of waiting())sound(e,"uiClick",.3,1)}
+function keepInLobby(e){if(e.hold||!mapReady||!e.ready)return;if(e.practice){if(!inArena(e.pos,-1,ROOM))holdAt(e,at(ROOM.at,...ROOM.spawn),true);return}const t=isBuilder(e);lockItems(e,!t);if(t)return
+;const o=lp(-1.5,-2,-1.5);const n=lp(LOBBY+1.5,LOBBY_H+1,LOBBY+1.5);for(let t=0;t<3;t++)if(e.pos[t]<o[t]||e.pos[t]>n[t])return holdAt(e,lp(...LOBBY_SPAWN),true)}const ROOM={at:CFG.practice,size:24,
+height:Math.max(14,CFG.ceiling.practice),spawn:[12,0,20.5]};const DUMMY_SPOTS=[{name:"練習人形 A",p:[10,0,11.5]},{name:"練習人形 B",p:[14,0,11.5]},{name:"動く人形",p:[12,0,7.5],walk:3.5}]
+;function enterPractice(e,t){if(e.inMatch&&!leaveSpec(e))return say(e,"試合中は入れません",COL.gray);if(!mapReady||build)return say(e,"マップの準備中です",COL.gray);if(e.practice){if(t&&t!==e.mKit){armKit(e,t)
+;practiceTools(e);small(e,KITS[t].name+" に変更",KITS[t].color)}return}const o=call("getClientOption",e.id,"creative")===true;Object.assign(e,freshMatchState(t||e.kit));e.practice=true;e.creative=o
+;readyBody(e);armKit(e);practiceTools(e);setRole(e,"practice");holdAt(e,at(ROOM.at,ROOM.spawn[0]-2+all().indexOf(e)%5,ROOM.spawn[1],ROOM.spawn[2]),true);call("setCameraDirection",e.id,[0,0,-1])
 ;big(e,"練習部屋",COL.green,48,1500)
 ;say(e,"能力のアイテムは右クリックで使います。常時型のKitは、空中でもう一度ジャンプすると移動技が出ます。Kitは持っていない物も選べます。"+(e.afk?"試合への参加はOFFなので、ここにいられます。":"試合が始まると自動で移動します。ずっと練習したいときは、5番のアイテムで参加をOFFにしてください。"),COL.gray)
 ;say(e,COMBO_HELP,COL.green)}function practiceTools(e){call("setItemSlot",e.id,2,"Gold Coin",null,{customDisplayName:"Kitを変える",customDescription:"右クリックで開く"})
@@ -749,46 +761,47 @@ function labels(e){const t=e.id;call("setClientOption",t,"lobbyLeaderboardInfo",
 kit:{displayName:"Kit",sortPriority:3},coins:{displayName:"コイン",sortPriority:4},wins:{displayName:"勝利",sortPriority:5},tags:{displayName:"タッチ",sortPriority:6}})
 ;call("configureShopCategoryForPlayer",t,"kit",{customTitle:"Kit",autoSelectCategory:true,sortPriority:4});call("configureShopCategoryForPlayer",t,"mode",{customTitle:"モード投票",sortPriority:3})
 ;call("configureShopCategoryForPlayer",t,"stage",{customTitle:"ステージ投票",sortPriority:2});call("configureShopCategoryForPlayer",t,"title",{customTitle:"称号",sortPriority:1})
-;call("configureShopCategoryForPlayer",t,"practice",{customTitle:"練習部屋",sortPriority:0});call("configureShopCategoryForPlayer",t,"language",{customTitle:"言語 / Language",sortPriority:-1})}
-function addPlayer(e){if(P[e])return;const t=newPlayer(e);t.joinPos=t.pos.slice();P[e]=t;loadPlayer(t);if(mapReady===null)checkMap();labels(t)
-;call("setTargetedPlayerSettingForEveryone",e,"canAttack",true,true);call("setEveryoneSettingForPlayer",e,"canAttack",true,true);for(const t of["Speed","Slowness","Invisible"])call("removeEffect",e,t)
+;call("configureShopCategoryForPlayer",t,"practice",{customTitle:"練習部屋",sortPriority:0});for(const e in RANKS)call("configureShopCategoryForPlayer",t,RANKS[e].page,{customTitle:RANKS[e].title,
+sortPriority:e==="wins"?-1:-2});call("configureShopCategoryForPlayer",t,"language",{customTitle:"言語 / Language",sortPriority:-3})}function addPlayer(e){if(P[e])return;const t=newPlayer(e)
+;t.joinPos=t.pos.slice();P[e]=t;loadPlayer(t);if(mapReady===null)checkMap();labels(t);call("setTargetedPlayerSettingForEveryone",e,"canAttack",true,true)
+;call("setEveryoneSettingForPlayer",e,"canAttack",true,true);for(const t of["Speed","Slowness","Invisible"])call("removeEffect",e,t)
 ;for(const t of["HeadMesh","TorsoNode"])call("updateEntityNodeMeshAttachment",e,t,null);call("setCurrency",e,"coins",{amount:t.coins,icon:"coins",iconColour:"gold",persistent:false});enterLobby(t)
 ;if(mapReady)say(t,"PARKOUR TAG ARENA へようこそ。アイテムかNPCを右クリックすると、Kit・投票・称号・練習部屋を使えます。",COL.gold);else if(isAdmin(t))say(t,"マップが未建築です。!buildmap を実行してください。",COL.gold);if(t.lang!=="ja"){showShared(t)
 ;laterFor(t,2e3,()=>showShared(t))}if(!t.langSet)laterFor(t,2e3,()=>{if(!t.langSet&&!t.shopAt&&!t.inMatch&&!t.practice)call("openShop",t.id,false,"language")})}function removePlayer(e){const t=P[e]
 ;if(!t)return;if(t.room&&!t.room.solo&&t.room.phase!=="result")t.st.streak=0;savePlayer(t);delete P[e];delete shared[e];if(votes.mode[e]||votes.stage[e]){delete votes.mode[e];delete votes.stage[e]
 ;votesChanged()}inRoom(t.room,()=>leaveMatch(t))}function everySecond(){const e=call("getPlayerIds")||[];for(const t of e)guard("add",()=>addPlayer(t))
-;for(const t in P)if(e.indexOf(t)<0)guard("remove",()=>removePlayer(t));checkMap();guard("npc",ensureNpc);for(const e of rooms.slice())guard("matchSecond",()=>inRoom(e,matchSecond))
-;guard("lobbySecond",lobbySecond);for(const e of all()){if(!e.inMatch)guard("keep",()=>keepInLobby(e));guard("hud",()=>updateHud(e));guard("save",()=>savePlayer(e))}}tick=()=>{guard("tick",()=>{
-clock=api.now();tickN++;for(const e of all()){const t=call("getPosition",e.id);e.prev=e.pos;if(t)e.pos=t;if(e.hold)keepHold(e);else if(e.role==="frozen"&&e.anchor)keepFrozen(e);syncMove(e)}runTasks()
-;if(build)guard("build",build.phase==="plan"?planStep:placeStep);if(temps.length)guard("temps",tickTemps);if(traps.length)guard("traps",tickTraps);if(portals.length)guard("portals",tickPortals)
-;if(fires.length)guard("fires",tickFires);for(const e of rooms.slice())guard("match",()=>inRoom(e,matchTick));guard("practice",tickPractice);if(now()>=nextSecAt){nextSecAt=now()+1e3;everySecond()
-}else{for(const e of all())if(e.hudDirty||e.flashUntil&&e.flashUntil<now()){if(e.flashUntil<now())e.flashUntil=0;guard("hud",()=>updateHud(e))}}})};onPlayerJoin=e=>{guard("join",()=>addPlayer(e))}
-;onPlayerLeave=e=>{guard("leave",()=>removePlayer(e))};onPlayerDamagingOtherPlayer=(e,t)=>{guardFor("hit",e,()=>tryTouch(P[e],P[t],"hit"));return"preventDamage"};onPlayerReceivingKnockback=()=>0
-;onAttemptKillPlayer=e=>{guardFor("kill",e,()=>{const t=P[e];if(!t)return;call("setHealth",e,100);if(playing(t)){slow(t,.5,1500);big(t,"着地失敗!",COL.red,32);sound(t,"fallsmall",.8,.8)}})
-;return"preventDeath"};onRespawnRequest=()=>mapReady?lp(...LOBBY_SPAWN):undefined;function rightClick(e,t){const o=P[e];if(!o)return;const n=call("getSelectedInventorySlotI",e)
-;if(o.practice&&n===2)return openShop(o,"practice");if(o.practice&&n===3){o.shopAt=now();return enterLobby(o)}if(o.role==="spec"){if(n===3&&leaveSpec(o))o.shopAt=now();if(n===4)enterPractice(o);return
-}if(o.practice&&n===4)return toggleJoin(o);if(o.inMatch||o.practice)return useItem(o,n===0&&byItem(KITS[o.mKit])?"main":"sub");if(!mapReady)return
-;const i=t&&NPCS.filter(e=>npcIds[e.key]===t)[0]||LOBBY_ITEMS[n];if(!i&&n===LANG_SLOT)return openShop(o,"language");if(!i)return n===LOBBY_ITEMS.length?toggleJoin(o):undefined
-;if(i.run)i.run(o);else openShop(o,i.page)}onPlayerAltAction=(e,t,o,n,i,r)=>{guardFor("alt",e,()=>rightClick(e,r))};onPlayerClick=(e,t,o,n,i,r,s)=>{if(t)guardFor("click",e,()=>rightClick(e,s))}
-;onPlayerPressedButton=(e,t)=>{guardFor("button",e,()=>{if(!playing(P[e]))return;if(t==="main")moveButton(P[e]);if(t==="sub")useItem(P[e],"sub")})};onPlayerJump=e=>{guardFor("jump",e,()=>{
-if(P[e])onJump(P[e])})};onBlockStandStart=(e,t,o,n,i)=>{if(i!=="Block of Emerald")return;guardFor("stand",e,()=>{const i=P[e]
-;if(playing(i)&&temps.some(e=>e.kind==="pad"&&e.cells.some(e=>e[0]===t&&e[1]===o&&e[2]===n)))bounce(i)})};onPlayerBoughtShopItem=(e,t,o)=>{guardFor("shop",e,()=>{const n=P[e];if(!n)return
+;for(const t in P)if(e.indexOf(t)<0)guard("remove",()=>removePlayer(t));checkMap();guard("rank",updateRanking);guard("npc",ensureNpc)
+;for(const e of rooms.slice())guard("matchSecond",()=>inRoom(e,matchSecond));guard("lobbySecond",lobbySecond);for(const e of all()){if(!e.inMatch)guard("keep",()=>keepInLobby(e))
+;guard("hud",()=>updateHud(e));guard("save",()=>savePlayer(e))}}tick=()=>{guard("tick",()=>{clock=api.now();tickN++;for(const e of all()){const t=call("getPosition",e.id);e.prev=e.pos;if(t)e.pos=t
+;if(e.hold)keepHold(e);else if(e.role==="frozen"&&e.anchor)keepFrozen(e);syncMove(e)}runTasks();if(build)guard("build",build.phase==="plan"?planStep:placeStep);if(temps.length)guard("temps",tickTemps)
+;if(traps.length)guard("traps",tickTraps);if(portals.length)guard("portals",tickPortals);if(fires.length)guard("fires",tickFires);for(const e of rooms.slice())guard("match",()=>inRoom(e,matchTick))
+;guard("practice",tickPractice);if(now()>=nextSecAt){nextSecAt=now()+1e3;everySecond()}else{for(const e of all())if(e.hudDirty||e.flashUntil&&e.flashUntil<now()){if(e.flashUntil<now())e.flashUntil=0
+;guard("hud",()=>updateHud(e))}}})};onPlayerJoin=e=>{guard("join",()=>addPlayer(e))};onPlayerLeave=e=>{guard("leave",()=>removePlayer(e))};onPlayerDamagingOtherPlayer=(e,t)=>{
+guardFor("hit",e,()=>tryTouch(P[e],P[t],"hit"));return"preventDamage"};onPlayerReceivingKnockback=()=>0;onAttemptKillPlayer=e=>{guardFor("kill",e,()=>{const t=P[e];if(!t)return;call("setHealth",e,100)
+;if(playing(t)){slow(t,.5,1500);big(t,"着地失敗!",COL.red,32);sound(t,"fallsmall",.8,.8)}});return"preventDeath"};onRespawnRequest=()=>mapReady?lp(...LOBBY_SPAWN):undefined;function rightClick(e,t){
+const o=P[e];if(!o)return;const n=call("getSelectedInventorySlotI",e);if(o.practice&&n===2)return openShop(o,"practice");if(o.practice&&n===3){o.shopAt=now();return enterLobby(o)}if(o.role==="spec"){
+if(n===3&&leaveSpec(o))o.shopAt=now();if(n===4)enterPractice(o);return}if(o.practice&&n===4)return toggleJoin(o);if(o.inMatch||o.practice)return useItem(o,n===0&&byItem(KITS[o.mKit])?"main":"sub")
+;if(!mapReady)return;const i=t&&NPCS.filter(e=>npcIds[e.key]===t)[0]||LOBBY_ITEMS[n];if(!i&&n===RANK_SLOT)return openShop(o,"rankWins");if(!i&&n===LANG_SLOT)return openShop(o,"language")
+;if(!i)return n===LOBBY_ITEMS.length?toggleJoin(o):undefined;if(i.run)i.run(o);else openShop(o,i.page)}onPlayerAltAction=(e,t,o,n,i,r)=>{guardFor("alt",e,()=>rightClick(e,r))}
+;onPlayerClick=(e,t,o,n,i,r,s)=>{if(t)guardFor("click",e,()=>rightClick(e,s))};onPlayerPressedButton=(e,t)=>{guardFor("button",e,()=>{if(!playing(P[e]))return;if(t==="main")moveButton(P[e])
+;if(t==="sub")useItem(P[e],"sub")})};onPlayerJump=e=>{guardFor("jump",e,()=>{if(P[e])onJump(P[e])})};onBlockStandStart=(e,t,o,n,i)=>{if(i!=="Block of Emerald")return;guardFor("stand",e,()=>{
+const i=P[e];if(playing(i)&&temps.some(e=>e.kind==="pad"&&e.cells.some(e=>e[0]===t&&e[1]===o&&e[2]===n)))bounce(i)})};onPlayerBoughtShopItem=(e,t,o)=>{guardFor("shop",e,()=>{const n=P[e];if(!n)return
 ;if(t==="kit")chooseKit(n,o);if(BALLOTS[t])vote(n,t,o);if(t==="title")chooseTitle(n,o);if(t==="language")setLang(n,o);if(t==="practice"&&KITS[o])enterPractice(n,o)})};onPlayerAttemptChangeBlock=e=>{
 const t=guard("change",()=>!!P[e]&&isBuilder(P[e]),false);if(!t)return"preventChange"};onPlayerDropItem=e=>{if(mapReady)return"preventDrop"};onEntityDeleted=e=>{delete shared[e]
 ;for(const t in npcIds)if(npcIds[t]===e)delete npcIds[t];dummies=dummies.filter(t=>t.id!==e)};doPeriodicSave=()=>{for(const e of all())savePlayer(e)};onClose=()=>{for(const e of all())savePlayer(e)}
 ;const findMode=e=>MODE_KEYS.filter((t,o)=>t===String(e).toLowerCase()||MODES[t].name===e||String(o+1)===e)[0]
 ;const findStage=e=>STAGE_KEYS.filter((t,o)=>t===String(e).toLowerCase()||STAGES[t].name===e||String(o+1)===e)[0];const findKit=e=>KIT_KEYS.filter(t=>t===String(e).toLowerCase()||KITS[t].name===e)[0]
 ;const COMMANDS={help(e){
-say(e,"!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !afk  試合への参加の切り替え   !lang  言語",COL.gray)
+say(e,"!shop  Kitショップ   !vote <モード>  !stage <ステージ>  投票   !kit <Kit>  装備   !title  称号   !practice [Kit]  練習部屋の出入り   !lobby  ロビーへ戻る   !stats  記録   !rank  ランキング   !afk  試合への参加の切り替え   !lang  言語",COL.gray)
 ;say(e,"モード: "+MODE_KEYS.map((e,t)=>t+1+"="+MODES[e].name).join("  "),COL.gray);say(e,"ステージ: "+STAGE_KEYS.map((e,t)=>t+1+"="+STAGES[e].name).join("  "),COL.gray)
 ;if(isAdmin(e))say(e,"管理者: !buildmap  !start [モード] [ステージ]  !stop  !coins [名前] <数>  !debug",COL.gold)},shop(e){openShop(e,"kit")},vote(e,t){const o=findMode(t[0])
 ;if(o)vote(e,"mode",o);else openShop(e,"mode")},stage(e,t){const o=findStage(t[0]);if(o)vote(e,"stage",o);else openShop(e,"stage")},title(e,t){const o=TITLES.filter(e=>e.key===t[0]||e.name===t[0])[0]
 ;if(o)chooseTitle(e,o.key);else openShop(e,"title")},kit(e,t){const o=findKit(t[0]);if(!o)say(e,"Kit: "+KIT_KEYS.map(e=>e+"="+KITS[e].name).join("  "),COL.gray);else chooseKit(e,o)},practice(e,t){
 if(e.practice&&!t[0])return enterLobby(e);const o=findKit(t[0]);if(t[0]&&!o)return COMMANDS.kit(e,[]);enterPractice(e,o)},stats(e){
 say(e,"コイン "+e.coins+"   勝利 "+e.wins+"   タッチ "+e.tags+"   最高 "+e.st.bestStreak+"連勝   Kit "+e.kits.length+"/"+KIT_KEYS.length+"   最高コンボ "+e.st.bestCombo+"   称号 "+e.titles.length+"/"+TITLES.length,COL.gold)
-},lobby(e){if(e.practice)return enterLobby(e);if(e.inMatch&&!leaveSpec(e))say(e,"試合中はロビーへ戻れません",COL.gray)},afk:toggleJoin,lang(e,t){const o=String(t[0]||"").toLowerCase()
-;const n=Object.keys(LANGS).filter(e=>e===o||LANGS[e].name.toLowerCase()===o)[0];if(n)setLang(e,n);else openShop(e,"language")}};const ADMIN_COMMANDS={buildmap(e){startBuild(e)},start(e,t){
-if(!mapReady||build)return say(e,"先に !buildmap でマップを作ってください",COL.red);const o=waiting();if(!o.length)return say(e,"参加できるプレイヤーがいません",COL.red)
+},lobby(e){if(e.practice)return enterLobby(e);if(e.inMatch&&!leaveSpec(e))say(e,"試合中はロビーへ戻れません",COL.gray)},rank(e,t){openShop(e,t[0]==="tags"||t[0]==="タッチ"?"rankTags":"rankWins")},afk:toggleJoin,
+lang(e,t){const o=String(t[0]||"").toLowerCase();const n=Object.keys(LANGS).filter(e=>e===o||LANGS[e].name.toLowerCase()===o)[0];if(n)setLang(e,n);else openShop(e,"language")}};const ADMIN_COMMANDS={
+buildmap(e){startBuild(e)},start(e,t){if(!mapReady||build)return say(e,"先に !buildmap でマップを作ってください",COL.red);const o=waiting();if(!o.length)return say(e,"参加できるプレイヤーがいません",COL.red)
 ;if(!freeStages().length)return say(e,"空いているステージがありません",COL.red);const n=t[0]?findMode(t[0]):decideMode();if(!n)return say(e,"モード: "+MODE_KEYS.map((e,t)=>t+1+"="+e).join("  "),COL.red)
 ;const i=t[1]?findStage(t[1]):decideStage();if(!i)return say(e,"ステージ: "+STAGE_KEYS.map((e,t)=>t+1+"="+e).join("  "),COL.red)
 ;if(isBusy("stage",i))return say(e,STAGES[i].name+" は試合中です。ほかのステージを選んでください",COL.red);startMatch(n,i,o);clearVotes()},stop(e){if(!rooms.length)return say(e,"試合中ではありません",COL.red)
